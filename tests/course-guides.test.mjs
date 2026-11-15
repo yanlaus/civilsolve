@@ -121,8 +121,10 @@ test("no guide: a reading, a comparison, no subject, a subject with no guide, or
   const plain = app.buildTask("solve", "deepseek", { images: [image], notes: "" }, env);
   assert.equal(await app.applyCourseGuide("solve", plain.params, env), plain.params);
 
-  const geo = app.buildTask("solve", "deepseek", { images: [image], notes: "", subject: "geotechnical" }, env);
-  assert.equal(await app.applyCourseGuide("solve", geo.params, env), geo.params);
+  const other = app.buildTask("solve", "deepseek", { images: [image], notes: "", subject: "other" }, env);
+  assert.equal(await app.applyCourseGuide("solve", other.params, env), other.params);
+  const unlisted = app.buildTask("solve", "deepseek", { images: [image], notes: "", subject: "geotechnical" }, env);
+  assert.equal(await app.applyCourseGuide("solve", unlisted.params, env), unlisted.params);
 
   const bare = { OPENCODE_API_KEY: "fake-go-key" };
   const steel = app.buildTask("solve", "deepseek", { images: [image], notes: "", subject: "steelwork" }, bare);
