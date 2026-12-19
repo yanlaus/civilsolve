@@ -22,6 +22,7 @@ import {
   PROVIDER_KEYS,
   PROVIDER_VARIANTS,
   providerDisplayName,
+  recordedProviderName,
   SOLUTION_ORDER,
   type ModelChoice,
   type ModelVariant,
@@ -36,6 +37,7 @@ import {
   isJudgeActive,
   isRunActive,
   isStudyActive,
+  solverName,
   type ConfirmedInterpretation,
   type JudgeRun,
   type PdfTarget,
@@ -83,10 +85,17 @@ import {
 } from "./task-status";
 import { PROVIDER_OPTIONS } from "./upload-form";
 
+function judgeName(run: JudgeRun, variant?: ModelVariant) {
+  if (run.status === "idle") return "";
+  return run.status === "done"
+    ? recordedProviderName(run.judge, variant, run.model)
+    : providerDisplayName(run.judge, variant);
+}
+
 /** The Solutions heading, which the model tabs stick under. */
 const SOLUTIONS_HEADING_ID = "solutions-heading";
 
-/** The solution tabs' order: Muse Spark first, then picker order (SOLUTION_ORDER). */
+/** The solution tabs' order: Muse first, then picker order (SOLUTION_ORDER). */
 const SOLUTION_TAB_ORDER = SOLUTION_ORDER.flatMap((key) =>
   PROVIDER_OPTIONS.filter((provider) => provider.key === key),
 );
@@ -166,7 +175,7 @@ function studyModel(choice: ModelChoice): ModelChoice {
   return offered && !choice.variant ? { ...choice, variant: offered[0].key } : choice;
 }
 
-/** "Gemini's solution is correct", "Gemini and Muse Spark are correct", ... */
+/** "Gemini's solution is correct", "Gemini and Muse are correct", ... */
 function verdictHeadline(labels: string[], correct: number[]) {
   if (correct.length === 0) {
     return labels.length === 2 ? "Neither solution is correct" : "None of the solutions is correct";
@@ -362,13 +371,13 @@ export default function SolutionPanel({
   // the student back to the question box.
   const [askStep, setAskStep] = useState<{ provider: ProviderKey; step: SolutionStep; at: number } | null>(null);
 
-  // Muse Spark's tab first, then the rest in picker order. The judge's
+  // Muse's tab first, then the rest in picker order. The judge's
   // A, B... stay in picker order.
   const visibleProviders = SOLUTION_TAB_ORDER.filter(
     (provider) => runs[provider.key].status !== "idle",
   );
   // "Gemini (4 Carbon)" when the run picked one of a provider's models.
-  const nameOf = (key: ProviderKey) => providerDisplayName(key, variants.solvers[key]);
+  const nameOf = (key: ProviderKey) => solverName(key, runs, variants);
   const firstDone = visibleProviders.find(
     (provider) => runs[provider.key].status === "done",
   )?.key;
@@ -621,7 +630,7 @@ export default function SolutionPanel({
         runs={runs}
         judgeRun={judgeRun}
         nameOf={nameOf}
-        judgeLabel={judgeRun.status !== "idle" ? providerDisplayName(judgeRun.judge, variants.judge) : ""}
+        judgeLabel={judgeName(judgeRun, variants.judge)}
         queuedJudge={
           judgeRun.status !== "idle"
             ? { choice: { provider: judgeRun.judge, variant: variants.judge }, effort: variants.judgeEffort }
@@ -988,7 +997,7 @@ export default function SolutionPanel({
           now={now}
           providerStatus={providerStatus}
           nameOf={nameOf}
-          judgeLabel={judgeRun.status !== "idle" ? providerDisplayName(judgeRun.judge, variants.judge) : ""}
+          judgeLabel={judgeName(judgeRun, variants.judge)}
           markOf={(key) => solverMark(judgeRun, key, solutionVersions)}
           interpretation={Boolean(interpretation)}
           blocked={
@@ -1079,7 +1088,7 @@ export default function SolutionPanel({
           now={now}
           providerStatus={providerStatus}
           nameOf={nameOf}
-          judgeLabel={judgeRun.status !== "idle" ? providerDisplayName(judgeRun.judge, variants.judge) : ""}
+          judgeLabel={judgeName(judgeRun, variants.judge)}
           markOf={(key) => solverMark(judgeRun, key, solutionVersions)}
           modelOf={(source) =>
             studyModel(
@@ -1119,7 +1128,7 @@ export default function SolutionPanel({
           now={now}
           providerStatus={providerStatus}
           nameOf={nameOf}
-          judgeLabel={judgeRun.status !== "idle" ? providerDisplayName(judgeRun.judge, variants.judge) : ""}
+          judgeLabel={judgeName(judgeRun, variants.judge)}
           markOf={(key) => solverMark(judgeRun, key, solutionVersions)}
           interpretation={Boolean(interpretation)}
           blocked={
@@ -1275,8 +1284,8 @@ function JudgementCard({
   onPrint: () => void;
 }) {
   if (judgeRun.status === "idle") return null;
-  const judgeLabel = providerDisplayName(judgeRun.judge, variants.judge);
-  const nameOf = (key: ProviderKey) => providerDisplayName(key, variants.solvers[key]);
+  const judgeLabel = judgeName(judgeRun, variants.judge);
+  const nameOf = (key: ProviderKey) => solverName(key, runs, variants);
 
   if (judgeRun.status === "error") {
     return (

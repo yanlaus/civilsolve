@@ -19,6 +19,7 @@ import {
   MODEL_CHOICES,
   parseChoice,
   providerDisplayName,
+  recordedProviderName,
   servesPurpose,
   SOLUTION_ORDER,
   type ModelChoice,
@@ -89,7 +90,7 @@ const SELECT_CLASS =
 const BUTTON_CLASS =
   "cs-primary inline-flex items-center justify-center gap-2 rounded-cs bg-cs-accent px-4 py-2 text-sm font-semibold text-cs-on-accent transition hover:bg-cs-accent-hover disabled:cursor-not-allowed disabled:opacity-50";
 
-/** "DeepSeek", "DeepSeek and Muse Spark", "A, B and C". */
+/** "DeepSeek", "DeepSeek and Muse Ember 1.1", "A, B and C". */
 export function listNames(names: string[]) {
   if (names.length < 2) return names.join("");
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
@@ -257,7 +258,7 @@ function StudyCard({
   const writers = MODEL_CHOICES.filter((choice) => configured(choice) && servesPurpose(choice.provider, "study"));
 
   // What to start from: the user's pick while it is still on the page, else
-  // the first in the list - Muse Spark's solution, else the verified answer,
+  // the first in the list - Muse's solution, else the verified answer,
   // else the first finished solution.
   const [sourcePick, setSourcePick] = useState<StudySource | null>(null);
   const source: StudySource | undefined =
@@ -283,8 +284,10 @@ function StudyCard({
   const effort = clamp(effortPick);
 
   const active = isStudyActive(run);
-  const writerLabel =
-    run.status !== "idle" ? providerDisplayName(run.provider, run.variant) : providerDisplayName(writer.provider, writer.variant);
+  const currentWriter = run.status === "idle" ? writer : run;
+  const writerLabel = run.status === "done"
+    ? recordedProviderName(run.provider, run.variant, run.model)
+    : providerDisplayName(currentWriter.provider, currentWriter.variant);
   const hint = source
     ? `One extra model call, with the question${interpretation ? ", the confirmed reading" : ""} and ${sentWith(source)}. Never sent to the cross-check.`
     : "";

@@ -1,6 +1,6 @@
 // Visualize 圖解 (19 October 2026): the full solution drawn as a deck of
 // interactive boards (shared/visual.ts), by the model the student picks -
-// Muse Spark by default, or DeepSeek V4.1 Flash, both on OpenCode Go - from
+// Muse by default, or DeepSeek V4.1 Flash, both on OpenCode Go - from
 // the source they pick - one solver's solution or the verdict with the
 // solutions it graded, as for the study notes - and one board of it drawn
 // again on request ("Fix this board"), by the model that drew the deck.
@@ -95,7 +95,7 @@ type SavedVisual = {
   auto?: boolean;
 };
 
-/** A saved entry's model: one saved before Muse Spark drew was DeepSeek's. */
+/** A saved entry's model: one saved before Muse drew was DeepSeek's. */
 function providerOf(value: unknown): VisualProvider {
   return isVisualProvider(value) ? value : "deepseek";
 }

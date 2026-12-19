@@ -1,6 +1,6 @@
 // Visualize 圖解 under the study notes (19 October 2026, the owner's request):
 // the solution the student picks drawn as a deck of interactive boards, the
-// way Kimi's 可视题解 draws a problem - by Muse Spark (the default since
+// way Kimi's 可视题解 draws a problem - by Muse (the default since
 // 21 October 2026) or DeepSeek V4.1 Flash, both on OpenCode Go
 // (shared/visual.ts). Optional and made on request, like the notes, from the
 // same sources; the boards run in a sandbox (lib/board-document.ts).
@@ -21,7 +21,7 @@ import {
   type VisualProvider,
   type VisualPurpose,
 } from "../../../shared/visual";
-import { modelStatus, type ProviderKey, type ProviderStatus } from "../../../shared/providers";
+import { modelStatus, recordedProviderName, type ProviderKey, type ProviderStatus } from "../../../shared/providers";
 import type { JudgeRun, ProviderRuns, StudySource } from "@/hooks/use-solve";
 import type { VisualDeck, VisualTask } from "@/hooks/use-visual";
 import { effortBand } from "@/lib/effort-band";
@@ -107,7 +107,7 @@ export function VisualSection({
   const [sourcePick, setSourcePick] = useState<StudySource | null>(null);
   const source: StudySource | undefined =
     sourcePick && sources.includes(sourcePick) ? sourcePick : sources[0];
-  // Muse Spark unless the student picks DeepSeek - or the server has no
+  // Muse unless the student picks DeepSeek - or the server has no
   // key for it, when the first model it can run takes its place.
   const configured = (key: VisualProvider) => modelStatus(providerStatus?.[key])?.configured !== false;
   const [modelPick, setModelPick] = useState<VisualProvider | null>(null);
@@ -272,7 +272,7 @@ export function VisualSection({
         {deck ? (
           <div className="mt-4 border-t border-cs-line-soft pt-3">
             <p className="text-xs text-cs-ink-3">
-              Drawn by {VISUAL_MODELS[deck.provider].name} at {deck.effort} thinking
+              Drawn by {recordedProviderName(deck.provider, undefined, deck.model)} at {deck.effort} thinking
               {deck.model ? ` with ${deck.model}` : ""}, from{" "}
               {deck.basis.source === "verdict"
                 ? `the cross-check's verified answer (with the solutions by ${listNames(deck.basis.solvers.map(nameOf))})`
@@ -302,7 +302,7 @@ export function VisualSection({
                     : blocked ||
                       (configured(deck.provider)
                         ? undefined
-                        : `${VISUAL_MODELS[deck.provider].name}, which drew these boards, is not configured on the server.`)
+                        : `${VISUAL_MODELS[deck.provider].name} is not configured on the server.`)
                 }
               />
             </div>

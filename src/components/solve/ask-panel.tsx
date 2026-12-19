@@ -14,6 +14,7 @@ import {
   MODEL_CHOICES,
   parseChoice,
   providerDisplayName,
+  recordedProviderName,
   servesPurpose,
   type ModelChoice,
   type ProviderKey,
@@ -149,7 +150,7 @@ export function AskPanel({
               <div className="rounded-cs border border-cs-line-soft px-3 py-1">
                 <MathProse source={turn.answer ?? ""} chinese={/[一-鿿]/.test(turn.answer ?? "")} />
                 <div className="pb-1 text-[0.7rem] text-cs-ink-3">
-                  {providerDisplayName(turn.writer.provider, turn.writer.variant)}
+                  {recordedProviderName(turn.writer.provider, turn.writer.variant, turn.model)}
                   {turn.model ? ` · ${turn.model}` : ""}
                   {turn.version !== version ? " · about an earlier version of this solution" : ""}
                 </div>

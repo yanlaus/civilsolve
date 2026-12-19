@@ -35,7 +35,7 @@ export type ProviderKey =
 
 /**
  * Every provider, in picker order - the order of the solver cards, the
- * reader and judge lists, the solution tabs (Muse Spark's first -
+ * reader and judge lists, the solution tabs (Muse's first -
  * SOLUTION_ORDER) and the letters the judge sees.
  * The two dearest (Grok, Claude) close the solvers. The solver cards use
  * SOLVER_KEYS, which leaves out the review-only providers.
@@ -68,7 +68,7 @@ export const PROVIDER_KEYS: ProviderKey[] = [
 
 /**
  * The solution tabs' order, which the study notes' "Start from" follows too:
- * Muse Spark's first, then picker order (restored on 11 October 2026).
+ * Muse's first, then picker order (restored on 11 October 2026).
  */
 export const SOLUTION_ORDER: ProviderKey[] = [
   "muse",
@@ -147,7 +147,7 @@ export const PROVIDER_LABELS: Record<ProviderKey, string> = {
   mimo: "MiMo",
   minimax: "MiniMax",
   kimi: "Kimi",
-  muse: "Muse Spark",
+  muse: "Muse Ember 1.1",
   haiku: "Claude Haiku",
   qwen: "Qwen",
   glm: "GLM",
@@ -204,6 +204,15 @@ export function providerDisplayName(provider: ProviderKey, variant?: ModelVarian
   if (provider === "claude") return variant === "haiku" ? "Claude Haiku" : "Claude Opus";
   const label = PROVIDER_VARIANTS[provider]?.find((entry) => entry.key === variant)?.label;
   return label ? `${PROVIDER_LABELS[provider]} (${label})` : PROVIDER_LABELS[provider];
+}
+
+/** Older runs used the same Muse key for Spark. Some records kept only the provider. */
+export function recordedProviderName(provider: ProviderKey, variant?: ModelVariant, model?: string | null) {
+  if (provider === "muse") {
+    if (model?.startsWith("muse-spark-")) return "Muse Spark";
+    if (!model?.startsWith("muse-ember-")) return "Muse";
+  }
+  return providerDisplayName(provider, variant);
 }
 
 /**
@@ -282,12 +291,7 @@ export function usesMoreCredit(provider: ProviderKey, variant?: ModelVariant) {
 
 /**
  * Providers that draw the least from their upstream account, badged likewise.
- * DeepSeek Flash is the lightest draw per solve on the OpenCode Go plan;
- * `muse-spark-1.3-contributor` is free because it is a data-collecting
- * "contributor" tier: the workspace must opt in, and what is sent - the
- * assignment images included - may be used to train it. MiMo (`mimo-v2.6-flash`,
- * OpenCode Zen's free tier) is unbadged: neither notably dear nor notably
- * cheap on that plan.
+ * Both DeepSeek Flash and Muse Ember 1.1 count against the Go allowance.
  */
 export const LOWER_CREDIT_PROVIDERS: ReadonlySet<ProviderKey> = new Set<ProviderKey>([
   "deepseek",
@@ -295,7 +299,7 @@ export const LOWER_CREDIT_PROVIDERS: ReadonlySet<ProviderKey> = new Set<Provider
 ]);
 
 /**
- * The Smart tier's solvers, in picker order: Muse Spark, Gemini (4 Hydrogen
+ * The Smart tier's solvers, in picker order: Muse, Gemini (4 Hydrogen
  * since 14 November 2026, 3.8 Flash before)
  * and Claude (Haiku, the card's first model) - Claude Haiku in DeepSeek's
  * place since 17 October 2026 (the owner's call; DeepSeek solves in the China

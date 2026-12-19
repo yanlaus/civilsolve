@@ -56,9 +56,10 @@ test("no board throws while an attempt is left; bare HTML is kept on the last", 
   assert.equal(app.parseVisual(bare, "deepseek", { allowIncomplete: true }).boards[0].html, bare);
 });
 
-test("visualize runs on Muse Spark (the default) or DeepSeek V4.1 Flash on OpenCode Go only, whatever the env says", () => {
+test("visualize runs on Muse Ember (the default) or DeepSeek V4.1 Flash on OpenCode Go only, whatever the env says", () => {
   assert.deepEqual([...app.VISUAL_PROVIDERS], ["muse", "deepseek"]);
   assert.equal(app.DEFAULT_VISUAL_PROVIDER, "muse");
+  assert.equal(app.VISUAL_MODELS.muse.label, "Muse Ember 1.1 · OpenCode Go");
   const body = { images: [image], notes: "", solutions: ["The solution."] };
   const overridden = {
     ...env,
@@ -68,7 +69,7 @@ test("visualize runs on Muse Spark (the default) or DeepSeek V4.1 Flash on OpenC
     OPENCODE_MUSE_MODEL: "muse-other",
   };
   const expected = {
-    muse: { model: "muse-spark-1.3-contributor", dialect: "responses", startInAlarm: true, region: "wnam" },
+    muse: { model: "muse-ember-1.1", dialect: "responses", startInAlarm: true, region: "wnam" },
     deepseek: { model: "deepseek-v4.1-flash", dialect: "chat-completions", startInAlarm: undefined, region: undefined },
   };
   for (const [provider, want] of Object.entries(expected)) {
@@ -148,13 +149,13 @@ test("an unknown purpose is refused", () => {
   assert.equal(built.status, 400);
 });
 
-test("Muse Spark's request carries no text format either, and a deck gets the long timeout", () => {
+test("Muse Ember's request carries no text format either, and a deck gets the long timeout", () => {
   const body = { images: [image], notes: "", solutions: ["R_A = 5 kN"] };
   const built = app.buildTask("visualize", "muse", body, env);
   const { task } = built.params;
   const route = app.resolveRoute("muse", env, built.params.routeOverride);
   const sent = JSON.parse(app.buildRequest(route, { reasoning: true, schema: task.startSchema }, task, "medium", true).body);
-  assert.equal(sent.model, "muse-spark-1.3-contributor");
+  assert.equal(sent.model, "muse-ember-1.1");
   assert.equal(sent.text?.format, undefined);
   // Muse's route has the 280 s default; a deck gets 20 minutes, capped by the alarm ceiling.
   assert.equal(app.taskTimeoutFor(built.params), app.ALARM_TASK_TIMEOUT_MS);

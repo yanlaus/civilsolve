@@ -213,7 +213,7 @@ app.post("/api/ask/:provider", (c) => handleTask(c, "ask"));
 app.post("/api/align/:provider", (c) => handleTask(c, "align"));
 // The question's course subject, before anything is solved (shared/subjects.ts).
 app.post("/api/classify/:provider", (c) => handleTask(c, "classify"));
-// Visualize 圖解: Muse Spark or DeepSeek V4.1 Flash on OpenCode Go only (buildVisual).
+// Visualize 圖解: Muse or DeepSeek V4.1 Flash on OpenCode Go only (buildVisual).
 app.post("/api/visualize/:provider", (c) => handleTask(c, "visualize"));
 
 // Re-attach to a job after the connection dropped: the stored result, or

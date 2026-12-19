@@ -11,9 +11,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Check, ChevronDown, FileDown, History, Languages, RotateCcw, Trash2, X } from "lucide-react";
-import { providerDisplayName, SOLUTION_ORDER, type ProviderKey } from "../../shared/providers";
+import { recordedProviderName, SOLUTION_ORDER, type ProviderKey } from "../../shared/providers";
 import { STUDY_KINDS, STUDY_TITLES } from "../../shared/study";
-import { VISUAL_MODELS, type VisualBoard, type VisualProvider } from "../../shared/visual";
+import type { VisualBoard, VisualProvider } from "../../shared/visual";
 import { clearHistory, deleteEntry, listEntries, type HistoryEntry } from "@/lib/history-store";
 import { MAX_SAVED_QUESTIONS, savedQuestionKeys } from "@/lib/question-store";
 import { BoardViewer } from "./solve/board-viewer";
@@ -39,7 +39,7 @@ function solvedBy(entry: HistoryEntry) {
 function summaryOf(entry: HistoryEntry) {
   const keys = solvedBy(entry);
   if (entry.verdict) {
-    const right = entry.verdict.correct.map((key) => providerDisplayName(key, entry.solutions[key]?.variant));
+    const right = entry.verdict.correct.map((key) => recordedProviderName(key, entry.solutions[key]?.variant, entry.solutions[key]?.model));
     return right.length ? `Verified: ${right.join(", ")} correct` : "Verified: none correct";
   }
   return `${keys.length} solution${keys.length === 1 ? "" : "s"}`;
@@ -147,7 +147,7 @@ function EntryView({
             <span>
               Verified answer · 核對後答案{" "}
               <span className="normal-case tracking-normal">
-                ({providerDisplayName(entry.verdict.judge, entry.verdict.variant)})
+                ({recordedProviderName(entry.verdict.judge, entry.verdict.variant)})
               </span>
             </span>
             <PdfLink jobId={entry.verdict.jobId} problem={entry.title} />
@@ -178,7 +178,7 @@ function EntryView({
                 }`}
               >
                 <ProviderLogo provider={key} className="h-4 w-4 shrink-0" />
-                {providerDisplayName(key, entry.solutions[key]?.variant)}
+                {recordedProviderName(key, entry.solutions[key]?.variant, entry.solutions[key]?.model)}
                 {mark(key) === "correct" ? (
                   <Check className="h-3.5 w-3.5 text-cs-success" aria-label="Judged correct" />
                 ) : mark(key) === "wrong" ? (
@@ -266,7 +266,7 @@ function HistoryBoards({
     >
       <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-2 text-sm font-semibold text-cs-ink">
         {label} ({boards.length} {boards.length === 1 ? "board" : "boards"}
-        {provider ? `, by ${VISUAL_MODELS[provider].name}` : ""})
+        {provider ? `, by ${recordedProviderName(provider)}` : ""})
         <ChevronDown className="ml-auto h-4 w-4 text-cs-ink-3 transition group-open:rotate-180" aria-hidden="true" />
       </summary>
       {open ? (

@@ -33,6 +33,7 @@ import {
   isJudgeActive,
   isRunActive,
   JUDGE_QUEUED,
+  solverName,
   type JudgeRun,
   type ProviderRuns,
   type RunVariants,
@@ -167,7 +168,7 @@ export function CrossCheckControls({
   defaultJudge?: ModelChoice;
 }) {
   const configured = configuredIn(providerStatus);
-  const nameOf = (key: ProviderKey) => providerDisplayName(key, variants.solvers[key]);
+  const nameOf = (key: ProviderKey) => solverName(key, runs, variants);
 
   // The finished solutions, in picker order (the judge's A, B...).
   const finished = PROVIDER_KEYS.filter((key) => runs[key].status === "done");

@@ -31,6 +31,62 @@ test("Muse replaces standalone Haiku in both presets and remains an alarm solver
   assert.equal(app.resolveRoute(task.params.provider, env, task.params.routeOverride).startInAlarm, true);
 });
 
+test("Muse uses Ember for image solves and preserves the names of older runs", () => {
+  assert.equal(app.routeStatus("muse", env).model, "muse-ember-1.1");
+  assert.equal(app.providerDisplayName("muse"), "Muse Ember 1.1");
+  assert.equal(app.recordedProviderName("muse", undefined, "muse-ember-1.1"), "Muse Ember 1.1");
+  assert.equal(app.recordedProviderName("muse", undefined, "muse-spark-1.3-contributor"), "Muse Spark");
+  assert.equal(app.recordedProviderName("muse"), "Muse");
+  const { params } = app.buildTask("solve", "muse", { ...body, effort: "high" }, env);
+  const route = app.resolveRoute("muse", env, params.routeOverride);
+  assert.equal(route.dialect, "responses");
+  const req = app.buildRequest(route, { reasoning: true, schema: "strict" }, params.task, params.effort, true);
+  const sent = JSON.parse(req.body);
+  assert.equal(sent.model, "muse-ember-1.1");
+  assert.equal(sent.stream, true);
+  assert.equal(sent.reasoning.effort, "high");
+  assert.ok(sent.input[0].content.some(p => p.type === "input_image" && p.image_url === image));
+  assert.equal(app.resolveRoute("muse", { ...env, OPENCODE_MUSE_MODEL: "muse-other" }).model, "muse-other");
+});
+
+test("all Muse tasks use Ember on Go, including revisions, diagrams and board fixes", () => {
+  const revision = { previous: "Original answer", instructions: "Clarify the sign." };
+  const board = { title: "Beam", title_zh: "樑", note: "", note_zh: "", html: "<p>Beam</p>" };
+  const cases = [
+    ["solve", { revision }],
+    ["interpret", { mode: "interpret" }],
+    ["interpret", { mode: "verify", interpretations: ["First reading", "Second reading"] }],
+    ["interpret", { mode: "revise", current: "First reading", instructions: "Check span" }],
+    ["judge", {}],
+    ["judge", { revision }],
+    ["study", { kind: "approach", solutions: [body.solution] }],
+    ["study", { kind: "explain", solutions: [body.solution], revision }],
+    ["ask", { step: "Take moments." }],
+    ["visualize", { solutions: [body.solution] }],
+    ["visualize", { solutions: [body.solution], purpose: "diagrams" }],
+    ["visualize", { solutions: [body.solution], fix: { board: 0, instructions: "Add units.", boards: [board] } }],
+    ["align", {}],
+    ["classify", {}],
+  ];
+  assert.deepEqual(new Set(cases.map(([kind]) => kind)), new Set(app.TASK_KINDS));
+  for (const [kind, fields] of cases) {
+    const built = app.buildTask(kind, "muse", { ...body, ...fields }, env);
+    assert.ok(built.params, `${kind}: ${built.error}`);
+    const { routeOverride, task, effort } = built.params;
+    const route = app.resolveRoute("muse", env, routeOverride);
+    assert.equal(route.channel, "opencode", kind);
+    assert.equal(route.dialect, "responses", kind);
+    assert.equal(route.startInAlarm, true, kind);
+    assert.equal(route.region, "wnam", kind);
+    const caps = { reasoning: true, schema: task.startSchema ?? route.startSchema };
+    const sent = JSON.parse(app.buildRequest(route, caps, task, effort, true).body);
+    assert.equal(sent.model, "muse-ember-1.1", kind);
+    assert.equal(sent.text?.format?.type, kind === "visualize" ? undefined : "json_schema", kind);
+  }
+  assert.equal(app.DEFAULT_ALIGNER.provider, "deepseek");
+  assert.equal(app.DEFAULT_CLASSIFIER.provider, "deepseek");
+});
+
 test("all ChatGPT task kinds use alarm on OpenCode, while other channels keep HTTP dispatch", () => {
   for (const kind of ["solve", "interpret", "judge", "study", "ask", "align"]) {
     const request = kind === "study" ? { ...body, kind: "explain", solutions: [body.solution] } : body;

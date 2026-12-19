@@ -14,10 +14,8 @@
 # --- Keys: one per upstream account ----------------------------------------
 
 # OpenCode Go (https://opencode.ai/go) - serves ChatGPT (GPT 6 Luna),
-# DeepSeek, Kimi, Grok, and the free MiMo and Muse Spark tiers, plus MiniMax
-# when its own key is missing or refused. One key, two protocols behind it.
-# Muse Spark needs a one-time data-collection opt-in in the OpenCode
-# workspace, or it answers 403 DataPolicyError.
+# DeepSeek, Kimi, Grok, MiMo, Muse Ember 1.1 and Claude Haiku, plus MiniMax
+# when its own key is missing or refused. Muse Ember uses the Go allowance.
 OPENCODE_API_KEY=
 
 # Poe (https://poe.com/api_key) - serves Claude; also Gemini when

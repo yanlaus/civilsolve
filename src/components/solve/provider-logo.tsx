@@ -13,7 +13,7 @@ import type { ProviderKey } from "../../../shared/providers";
 
 // The vendors' own marks, from @lobehub/icons-static-svg 1.95.1 (MIT License,
 // Copyright (c) LobeHub); each logo is a trademark of its owner. ChatGPT wears
-// the OpenAI mark, MiMo Xiaomi MiMo's, and Muse Spark Meta's; Claude Haiku
+// the OpenAI mark, MiMo Xiaomi MiMo's, and Muse Meta's; Claude Haiku
 // shares Claude's; GLM wears Zhipu's and Qwen Qwen's (17 October 2026); the
 // Flagship tier's GPT-6 Astra and Claude Opus 5.5 wear OpenAI's and Claude's
 // (11 November 2026). Kimi's K is black instead of the colour file's white,

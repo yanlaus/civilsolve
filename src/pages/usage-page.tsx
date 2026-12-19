@@ -9,7 +9,7 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ArrowLeft, FileDown, RefreshCw, X } from "lucide-react";
-import { isProviderKey, providerDisplayName, type ModelVariant } from "../../shared/providers";
+import { isProviderKey, recordedProviderName, type ModelVariant } from "../../shared/providers";
 import { usagePartLabel, type UsageMetrics, type UsageReport } from "../../shared/usage-report";
 import { AnswerViewer } from "@/components/usage/answer-viewer";
 import { QuestionViewer } from "@/components/usage/question-viewer";
@@ -80,10 +80,10 @@ function formatDuration(ms: number | null) {
 
 const count = (value: number | null | undefined) => (value ?? 0).toLocaleString("en-HK");
 
-function modelName(provider: string | null, variant: string | null) {
+function modelName(provider: string | null, variant: string | null, model: string | null) {
   if (!provider) return "–";
   return isProviderKey(provider)
-    ? providerDisplayName(provider, (variant ?? undefined) as ModelVariant | undefined)
+    ? recordedProviderName(provider, (variant ?? undefined) as ModelVariant | undefined, model)
     : provider;
 }
 
@@ -359,7 +359,7 @@ export default function UsagePage() {
                   <tr key={index} className={row}>
                     <td className={cell}>{usagePartLabel(part.kind, part.detail)}</td>
                     <td className={cell}>
-                      <span className="text-cs-ink">{modelName(part.provider, part.variant)}</span>
+                      <span className="text-cs-ink">{modelName(part.provider, part.variant, part.model)}</span>
                       {part.model ? <span className="ml-1.5 text-xs text-cs-ink-3">{part.model}</span> : null}
                     </td>
                     <td className={cell}>{count(part.tasks)}</td>
@@ -394,7 +394,7 @@ export default function UsagePage() {
                     </td>
                     <td className={cell}>{usagePartLabel(entry.kind, entry.detail, entry.revision)}</td>
                     <td className={cell}>
-                      <span className="text-cs-ink">{modelName(entry.provider, entry.variant)}</span>
+                      <span className="text-cs-ink">{modelName(entry.provider, entry.variant, entry.model)}</span>
                       {entry.effort ? <span className="ml-1.5 text-xs text-cs-ink-3">{entry.effort}</span> : null}
                     </td>
                     <td className={cell}>{entry.modelCalls ?? "–"}</td>

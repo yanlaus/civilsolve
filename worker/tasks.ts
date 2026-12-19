@@ -629,7 +629,7 @@ function readFix(value: unknown): { fix?: VisualFix } | { error: string } {
  * the whole deck with that board in, so whatever reads the job back (a
  * re-attach, the History, the usage page) gets the deck whole.
  *
- * Muse Spark or DeepSeek V4.1 Flash, each pinned to its OpenCode Go route
+ * Muse or DeepSeek V4.1 Flash, each pinned to its OpenCode Go route
  * (VISUAL_ROUTES), at "medium" unless the user picks a level, with the long
  * timeout (VISUAL_TIMEOUT_MS). Its answer is not JSON: the task starts with no
  * schema, so the request carries no response_format or text format at all.

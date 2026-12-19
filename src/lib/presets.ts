@@ -144,7 +144,7 @@ export const PRESETS: Record<Exclude<SolveMode, "custom">, Record<Tier, Preset>>
     },
   },
   quick: {
-    // Three solvers and nothing else: Muse Spark and Claude Haiku on the
+    // Three solvers and nothing else: Muse and Claude Haiku on the
     // OpenCode Go subscription (Haiku in DeepSeek's place since 17 October
     // 2026), and Gemini (4 Hydrogen since 14 November 2026, 3.8 Flash
     // before) on the Vertex AI prepaid credit.

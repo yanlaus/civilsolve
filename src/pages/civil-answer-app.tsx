@@ -121,7 +121,7 @@ export default function CivilAnswerAppPage() {
   const visual = useVisual({ runId, getBody, runs, judgeRun });
   // Diagrams 畫圖 (22 October 2026): the diagrams the question asks the
   // student to draw, drawn by themselves as an exam answer would draw them -
-  // from the first solution that lists some, by Muse Spark (or the first
+  // from the first solution that lists some, by Muse (or the first
   // drawing model the server has a key for), on the page that sent the run.
   const diagramSource =
     SOLUTION_ORDER.find((key) => {

@@ -333,6 +333,9 @@ const HAIKU_SPEC: RouteSpec = {
   timeoutMs: LONG_THINKING_TIMEOUT_MS,
 };
 
+// Visualize pins this same model even when a solver override is set.
+const MUSE_MODEL = "muse-ember-1.1";
+
 const ROUTES: Record<ProviderKey, Partial<Record<ChannelKey, RouteSpec>>> = {
   chatgpt: {
     opencode: {
@@ -643,12 +646,7 @@ const ROUTES: Record<ProviderKey, Partial<Record<ChannelKey, RouteSpec>>> = {
       dialect: "responses",
       pathSuffix: "/responses",
       modelVar: "OPENCODE_MUSE_MODEL",
-      // The free "contributor" tier of Muse Spark: the workspace must opt in
-      // to its data collection first, or the gateway answers 403
-      // DataPolicyError. The docs' "-free" suffixed id is not supported on
-      // the Go gateway. Verified to read the diagram after the opt-in: all
-      // six values from the B.8 image.
-      defaultModel: "muse-spark-1.3-contributor",
+      defaultModel: MUSE_MODEL,
       effort: CLAMPED_EFFORT,
       // Owner-selected alarm dispatch (11 October 2026). The paired probe
       // saw JP in HTTP context and US in alarm context, including outside
@@ -978,7 +976,7 @@ export function resolveRoute(
 // Reading the diagram is a comprehension task where a misread poisons the
 // solve, so the interpretation pass pins its providers to routes chosen for
 // it rather than the solve-time channel. Only providers listed here are
-// pinned; any other pick (DeepSeek, Muse Spark, ...) keeps its normal route.
+// pinned; any other pick (DeepSeek, Muse, ...) keeps its normal route.
 //
 // ChatGPT is pinned to Luna on OpenCode Go (gpt-6-luna since 15 October 2026,
 // gpt-5.6-luna before) - the default judge of
@@ -1033,14 +1031,14 @@ export function interpretOverride(
 /**
  * Where Visualize 圖解 draws its boards (shared/visual.ts), both on the
  * OpenCode Go subscription and nothing else, whatever the providers' channel
- * or model vars say: Muse Spark, the default since 21 October 2026 (the
+ * or model vars say: Muse, the default since 21 October 2026 (the
  * owner's call) - its route keeps its alarm dispatch and North American
  * placement - and DeepSeek V4.1 Flash, the only one from 19 October, with
  * which the owner's own rebuild of Kimi's page drew a four-board deck free
  * of script errors.
  */
 export const VISUAL_ROUTES: Partial<Record<ProviderKey, RouteOverride>> = {
-  muse: { channel: "opencode", model: "muse-spark-1.3-contributor" },
+  muse: { channel: "opencode", model: MUSE_MODEL },
   deepseek: { channel: "opencode", model: "deepseek-v4.1-flash" },
 };
 

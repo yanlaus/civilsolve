@@ -5,7 +5,7 @@
 // runs inside a sandboxed iframe (src/lib/board-document.ts) and nowhere else.
 //
 // Two models draw, both on the OpenCode Go subscription (the owner's calls):
-// Muse Spark, the default since 21 October 2026, and DeepSeek V4.1 Flash,
+// Muse, the default since 21 October 2026, and DeepSeek V4.1 Flash,
 // the only one from 19 October. Each route is pinned (VISUAL_ROUTES in
 // worker/channels.ts), whatever the provider's own channel or model var says.
 //
@@ -64,7 +64,7 @@ export function isVisualProvider(value: unknown): value is VisualProvider {
 
 /** Each model as its picker and the deck's byline name it. */
 export const VISUAL_MODELS: Record<VisualProvider, { name: string; label: string }> = {
-  muse: { name: "Muse Spark", label: "Muse Spark · OpenCode Go" },
+  muse: { name: PROVIDER_LABELS.muse, label: `${PROVIDER_LABELS.muse} · OpenCode Go` },
   deepseek: { name: "DeepSeek", label: "DeepSeek V4.1 Flash · OpenCode Go" },
 };
 

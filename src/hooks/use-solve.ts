@@ -46,6 +46,7 @@ import {
   PROVIDER_KEYS,
   PROVIDER_LABELS,
   providerDisplayName,
+  recordedProviderName,
   type ModelChoice,
   type ModelVariant,
   type ProviderKey,
@@ -154,6 +155,14 @@ export type RunVariants = {
   /** The thinking level the judge was asked for. */
   judgeEffort?: EffortKey;
 };
+
+/** Reattached answers can predate a change to the provider's default model. */
+export function solverName(key: ProviderKey, runs: ProviderRuns, variants: RunVariants) {
+  const run = runs[key];
+  return run.status === "done"
+    ? recordedProviderName(key, variants.solvers[key], run.model)
+    : providerDisplayName(key, variants.solvers[key]);
+}
 
 function variantsOf(run: SavedRun): RunVariants {
   return {

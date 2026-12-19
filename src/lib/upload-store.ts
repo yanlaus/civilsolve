@@ -27,7 +27,7 @@ const KEY = "last-run";
 export type InterpretationExtras = {
   /** The reconciler's Traditional Chinese version. */
   chinese?: string;
-  /** Who read it: "DeepSeek (Flash) and Muse Spark, reconciled by ChatGPT". */
+  /** Who read it: "DeepSeek (Flash) and Muse, reconciled by ChatGPT". */
   credit?: string;
   /** Why it was not cross-checked, when one reader's reading went alone. */
   note?: string;

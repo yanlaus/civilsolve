@@ -33,6 +33,11 @@ import {
   type JobHandle,
 } from "@/lib/sse";
 
+function providerPrefix(provider: ProviderKey) {
+  const label = PROVIDER_LABELS[provider].replaceAll(".", "\\.");
+  return new RegExp(String.raw`^${label}(?: \(via [^)]*\))?(?::\s*|\s+)`);
+}
+
 /** One model's line in the progress box: who, what it is doing, and whether it is through. */
 export type ModelProgress = {
   label: string;
@@ -69,7 +74,7 @@ export type InterpretPipeline =
       text: string;
       /** Set when one reader failed and the other's reading is shown without a cross-check. */
       note?: string;
-      /** Who read it: "DeepSeek (Flash) and Muse Spark, reconciled by ChatGPT". */
+      /** Who read it: "DeepSeek (Flash) and Muse, reconciled by ChatGPT". */
       credit: string;
       /** Bumped by every re-generated reading, so the review starts afresh from it. */
       version: number;
@@ -232,7 +237,7 @@ export function useInterpret() {
         const label = nameOf(choice);
         // "Kimi (via OpenCode Go) hit a temporary issue..." under "Kimi:"
         // reads better without the name twice.
-        const plain = new RegExp(String.raw`^${PROVIDER_LABELS[provider]}(?: \(via [^)]*\))?(?::\s*|\s+)`);
+        const plain = providerPrefix(provider);
         const say = (message: string | undefined) => report(label, message?.replace(plain, ""));
         const handle = jobHandle();
         // Its own controller, so its Stop leaves the other calls running.
@@ -365,7 +370,7 @@ export function useInterpret() {
     const { config, images, notes, readings } = context;
     const { provider, variant } = config.verifier;
     const label = providerDisplayName(provider, variant);
-    const plain = new RegExp(String.raw`^${PROVIDER_LABELS[provider]}(?: \(via [^)]*\))?(?::\s*|\s+)`);
+    const plain = providerPrefix(provider);
     const handle = jobHandle();
     const abort = new AbortController();
     reviseRef.current = { handle, abort };
