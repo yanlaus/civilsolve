@@ -147,7 +147,7 @@ function EntryView({
             <span>
               Verified answer · 核對後答案{" "}
               <span className="normal-case tracking-normal">
-                ({recordedProviderName(entry.verdict.judge, entry.verdict.variant)})
+                ({recordedProviderName(entry.verdict.judge, entry.verdict.variant, entry.verdict.model)})
               </span>
             </span>
             <PdfLink jobId={entry.verdict.jobId} problem={entry.title} />

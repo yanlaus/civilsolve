@@ -15,12 +15,13 @@
 
 # OpenCode Go (https://opencode.ai/go) - serves ChatGPT (GPT 6 Luna),
 # DeepSeek, Kimi, Grok, MiMo, Muse Ember 1.1 and Claude Haiku, plus MiniMax
-# when its own key is missing or refused. Muse Ember uses the Go allowance.
+# M4 and Gemini 4 Argon. MiniMax uses only OpenCode Go.
 OPENCODE_API_KEY=
 
-# Poe (https://poe.com/api_key) - serves Claude; also Gemini when
-# GEMINI_CHANNEL=poe (or for the interpretation pass when GOOGLE_API_KEY is
-# unset), and ChatGPT when CHATGPT_CHANNEL=poe.
+# Poe (https://poe.com/api_key) serves Claude Opus 4.8 via Messages.
+# It also serves Gemini when GEMINI_CHANNEL=poe or for an unpinned
+# Gemini reading when both Google keys are absent. ChatGPT can use
+# Responses when CHATGPT_CHANNEL=poe.
 POE_API_KEY=
 
 # Google Cloud (console -> APIs & Services -> Credentials) - Gemini's
@@ -36,21 +37,17 @@ GOOGLE_API_KEY=
 # GOOGLE_BACKUP_BASE_URL=https://generativelanguage.googleapis.com/v1beta
 GOOGLE_BACKUP_API_KEY=
 
-# Gemini 4 Hydrogen and Carbon are served from Vertex AI's global location
-# only, which a key reaches only with its project number in the URL. Without
+# Gemini 4 Hydrogen and Neon use the Vertex AI global location.
+# Neon also requires an eligible enterprise account and region.
+# A key reaches it with its project number in the URL. Without
 # these each Gemini pick falls back to its Gemini 3 model (3.8 Flash, 3.1 Pro
 # Preview). The project number is in the 404 a regional call returns, or on
 # the Cloud console's dashboard. Production sets both as secrets.
 # GOOGLE_BASE_URL=https://aiplatform.googleapis.com/v1/projects/<project number>/locations/global/publishers/google
 # GOOGLE_BACKUP_BASE_URL=https://aiplatform.googleapis.com/v1/projects/<backup project number>/locations/global/publishers/google
 
-# MiniMax (https://platform.minimaxi.com) - first in MiniMax's default channel
-# chain (minimax, then opencode). Leave it blank and MiniMax runs on OpenCode
-# Go instead.
-MINIMAX_API_KEY=
-
 # The Flagship tier (11 November 2026): the vendors' own APIs, each billed per
-# token on prepaid credit there - GPT-6 Astra ($10 / $50 per 1M tokens) and
+# token on prepaid credit there - GPT-6.3 Astra ($8 / $40 per 1M tokens) and
 # Claude Opus 5.5 ($4 / $20). Nothing else uses them; leave them blank and the
 # Flagship tier shows its two models as unavailable.
 # OpenAI (https://platform.openai.com/api-keys)
@@ -66,7 +63,6 @@ ANTHROPIC_API_KEY=
 #   POE_CHATGPT_MODEL=gpt-5.4-pro
 #   OPENCODE_GROK_MODEL=grok-4.5
 #   NO_STREAM=deepseek                # only needed on the free Workers plan (10 ms CPU)
-#   MINIMAX_CHANNEL=opencode          # MiniMax on the Go plan instead of your own key
 #
 # Check a key without spending tokens:
 #   curl -H "Authorization: Bearer $POE_API_KEY" https://api.poe.com/v1/models

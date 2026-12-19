@@ -181,10 +181,7 @@ const ACCOUNT_WORDS =
 
 /**
  * The upstream turned the account away. A different channel is a different
- * account, so this is the one failure worth moving down a channel chain for
- * instead of failing: when the owner's MiniMax token plan ends, MiniMax
- * answers 401 {"error":{"type":"authorized_error",...}} and the solve
- * should carry on over OpenCode Go.
+ * account, so another channel can still serve the same task.
  */
 function isAccountRefusal(error: UpstreamError) {
   if (error.status === 401 || error.status === 402 || error.status === 403) return true;
@@ -206,7 +203,7 @@ function isSilentRejection(status: number, body: string) {
   return (status === 400 || status === 422) && !explicitErrorMessage(body);
 }
 
-// OpenAI's own API (the Flagship tier's GPT-6 Astra) answers 403 "Country,
+// OpenAI's own API (the Flagship tier's GPT-6.3 Astra) answers 403 "Country,
 // region, or territory not supported", code unsupported_country_region_territory.
 const REGION_WORDS =
   /not (available|supported|offered) in your (country|region|location)|(country|region|location|territory) (is )?not supported|unsupported[ _](country|region|location)/i;
@@ -554,7 +551,7 @@ export async function runTask(
     /**
      * Moves the provider to the next channel in its chain, if any, and says
      * why. A channel is a different account and endpoint - the owner's
-     * MiniMax token plan, then the OpenCode Go subscription - so everything
+     * second Vertex project for example - so everything
      * negotiated against the old one starts over: capabilities, effort band,
      * model chain, retry budgets. The safety timeout does not; it bounds the
      * whole task. A pinned model (Gemini's Pro pick, the interpretation pass)
@@ -697,6 +694,13 @@ export async function runTask(
         // excepted).
         if (deltaEmitted) break;
 
+        // Vertex can allow an account to use the fallback but deny access
+        // to a frontier model. Keep ordinary billing/auth errors on the
+        // account-switch path and never infer eligibility from a generic 403.
+        if (lastError.status === 403 && route.dialect === "gemini" &&
+            /requires an eligible paid billing account in a supported region/i.test(lastError.body ?? "") &&
+            (await switchModel("is unavailable for this account or location (HTTP 403)"))) continue;
+
         // The account behind this channel was turned away - a plan that ended,
         // a revoked key. Nothing about the request will fix that; another
         // channel in the chain might. With no chain left this falls through
@@ -770,10 +774,7 @@ export async function runTask(
         }
 
         // A model this account or location does not serve (404) goes down the
-        // model chain at once: Gemini 4 Hydrogen and Carbon are served from
-        // Vertex AI's global location only, so on a regional base URL they
-        // are "not found" and 3.8 Flash / 3.1 Pro Preview take over (14
-        // November 2026).
+        // model chain at once, for example when the endpoint is regional.
         if (lastError.status === 404 && (await switchModel("is not served on this account or location (HTTP 404)"))) continue;
         if (!isRetryable(lastError)) break;
         const failure = lastError.status ? `HTTP ${lastError.status}` : "no response";

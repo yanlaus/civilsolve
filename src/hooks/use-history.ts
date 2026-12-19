@@ -90,6 +90,7 @@ function entryOf(source: HistorySource, runId: number, thumbnail: string | undef
     judgeRun.status === "done"
       ? {
           judge: judgeRun.judge,
+          ...(judgeRun.model ? { model: judgeRun.model } : {}),
           ...(variants.judge ? { variant: variants.judge } : {}),
           graded: judgeRun.solvers,
           correct: judgeRun.judgement.correct

@@ -1,7 +1,7 @@
 // Upstream channel adapters.
 //
 // Every provider is reached through exactly one "channel" (Poe, OpenCode Go,
-// Google, MiniMax, and since 11 November 2026 OpenAI's and Anthropic's own
+// Google, and since 11 November 2026 OpenAI's and Anthropic's own
 // APIs), resolved from env at request time. Channels speak four different
 // API dialects (OpenAI Responses, chat completions, Gemini, and since
 // 10 October 2026 Anthropic Messages, for Claude Haiku on OpenCode Go), so
@@ -75,7 +75,6 @@ export type WorkerEnv = {
 
   // --- Secrets: one per upstream account ---------------------------------
   POE_API_KEY?: string;
-  MINIMAX_API_KEY?: string;
   OPENCODE_API_KEY?: string;
   GOOGLE_API_KEY?: string;
   /**
@@ -84,7 +83,7 @@ export type WorkerEnv = {
    * Vertex stops answering (BACKUP_CHANNELS).
    */
   GOOGLE_BACKUP_API_KEY?: string;
-  /** OpenAI's own API, on the owner's prepaid credit: GPT-6 Astra, the Flagship tier. */
+  /** OpenAI's own API, on the owner's prepaid credit: GPT-6.3 Astra, the Flagship tier. */
   OPENAI_API_KEY?: string;
   /** Anthropic's own API, on the owner's prepaid credit: Claude Opus 5.5, the Flagship tier. */
   ANTHROPIC_API_KEY?: string;
@@ -96,14 +95,13 @@ export type WorkerEnv = {
   // reports what is in effect.
 
   // --- Channel routing: which account serves each provider ---------------
-  // A value may be a chain, first usable channel first: "minimax,opencode".
+  // A value may be a chain, first usable channel first: "google,google-backup".
   CHATGPT_CHANNEL?: string;
   CLAUDE_CHANNEL?: string;
   GEMINI_CHANNEL?: string;
   DEEPSEEK_CHANNEL?: string;
   GROK_CHANNEL?: string;
   MIMO_CHANNEL?: string;
-  MINIMAX_CHANNEL?: string;
   KIMI_CHANNEL?: string;
   MUSE_CHANNEL?: string;
   HAIKU_CHANNEL?: string;
@@ -124,7 +122,6 @@ export type WorkerEnv = {
   OPENCODE_GROK_MODEL?: string;
   OPENCODE_MIMO_MODEL?: string;
   OPENCODE_MINIMAX_MODEL?: string;
-  MINIMAX_MODEL?: string;
   OPENCODE_KIMI_MODEL?: string;
   /** The model behind Kimi's "K3" pick (PROVIDER_VARIANTS). */
   OPENCODE_KIMI_K3_MODEL?: string;
@@ -152,7 +149,6 @@ export type WorkerEnv = {
   OPENCODE_BASE_URL?: string;
   /** OpenCode Go's Google-protocol base, for Gemini 4 Argon (see its route). */
   OPENCODE_GEMINI_BASE_URL?: string;
-  MINIMAX_BASE_URL?: string;
   GOOGLE_BASE_URL?: string;
   /** For an AI Studio key: https://generativelanguage.googleapis.com/v1beta */
   GOOGLE_BACKUP_BASE_URL?: string;
@@ -168,12 +164,8 @@ export type WorkerEnv = {
 // ---------------------------------------------------------------------------
 
 // The five UI levels are NOT portable across model families:
-//   - OpenAI-style endpoints take an enum, and only GPT-5.x accepts
-//     "none"/"xhigh".
-//   - Claude has no "off" enum value; thinking is disabled by omitting the
-//     parameter entirely.
-//   - Gemini takes an integer token budget, and Pro-tier models refuse a
-//     budget of 0 (thinking cannot be switched off at all).
+//   - Each API accepts a different set of enums.
+//   - Gemini 3 and 4 take a thinking level, not a token budget.
 //
 // A level with no entry in `values` means "send nothing, use the model
 // default" rather than "send a value this model will reject".
@@ -194,15 +186,8 @@ const CLAMPED_EFFORT: EffortSpec = {
   values: { low: "low", medium: "medium", high: "high", max: "high" },
 };
 
-// Gemini 3 thinking levels (thinkingConfig.thinkingLevel). They replaced
-// token budgets on 26 September 2026: streamed, gemini-3.5-flash on Vertex AI
-// answered "Thinking budget is not supported for this model" to 4 of 8
-// identical requests with a budget, and to none of 8 with a level - the
-// failures landed on a backend that takes only levels, and the worker then
-// dropped thinking altogether. 3.8 Flash and 3.1 Pro take levels too, and so
-// do Gemini 4 Hydrogen and Carbon (low and high probed on Vertex, 14 November
-// 2026). There is no level above "high". "none" is absent, as it was for budgets: Pro
-// cannot switch thinking off, so "None" means the model's own default.
+// Keep the same thinking range across Vertex's primary and fallback models.
+// Pro cannot switch thinking off. None leaves the level at its default.
 const GEMINI_LEVEL: EffortSpec = {
   kind: "enum",
   values: { low: "low", medium: "medium", high: "high", max: "high" },
@@ -218,7 +203,7 @@ const HAIKU_EFFORT: EffortSpec = {
   values: { high: "xhigh", max: "max" },
 };
 
-// The Flagship tier's two on their vendors' own APIs (11 November 2026): GPT-6
+// The Flagship tier's two on their vendors' own APIs (11 November 2026): GPT-6.3
 // Astra's reasoning.effort and Claude Opus 5.5's output_config.effort both
 // take low, medium, high, xhigh and max. Neither has an "off": Astra has no
 // "none" and Opus 5.5 always thinks ({type: "disabled"} is a 400), so "None"
@@ -305,21 +290,28 @@ type RouteSpec = {
   startInAlarm?: boolean;
 };
 
+// Poe only accepts OpenAI models on Responses. Each route supplies its own suffix.
 const POE_SPEC = {
-  dialect: "responses" as const,
   keyVar: "POE_API_KEY" as const,
   urlVar: "POE_BASE_URL" as const,
-  defaultUrl: "https://api.poe.com/v1/responses",
+  defaultUrl: "https://api.poe.com/v1",
 };
 
-// OpenCode Go: one key, one base URL, three protocols. Which protocol a model
-// speaks is fixed by the gateway (https://opencode.ai/docs/go/), so each route
-// names its dialect and the path suffix; only the base is env-overridable.
 const OPENCODE_SPEC = {
   keyVar: "OPENCODE_API_KEY" as const,
   urlVar: "OPENCODE_BASE_URL" as const,
   defaultUrl: "https://opencode.ai/zen/go/v1",
 };
+
+// Use the current OpenCode Go endpoints for the migrated routes only.
+const GO_CHAT_SPEC = {
+  ...OPENCODE_SPEC,
+  defaultUrl: "https://opencode.ai/inference/go/openai/v1",
+  dialect: "chat-completions" as const,
+  pathSuffix: "/chat/completions",
+};
+
+const KIMI_K3 = "kimi-k3";
 
 // Shared with the old standalone Haiku key so recovered runs keep their route.
 const HAIKU_SPEC: RouteSpec = {
@@ -369,6 +361,8 @@ const ROUTES: Record<ProviderKey, Partial<Record<ChannelKey, RouteSpec>>> = {
     },
     poe: {
       ...POE_SPEC,
+      dialect: "responses",
+      pathSuffix: "/responses",
       modelVar: "POE_CHATGPT_MODEL",
       // Bot names come from GET https://api.poe.com/v1/models. Newest GPT-5.x
       // there is 5.4; `gpt-5.4-pro` is the stronger, slower sibling.
@@ -380,6 +374,8 @@ const ROUTES: Record<ProviderKey, Partial<Record<ChannelKey, RouteSpec>>> = {
     opencode: HAIKU_SPEC,
     poe: {
       ...POE_SPEC,
+      dialect: "messages",
+      pathSuffix: "/messages",
       modelVar: "POE_CLAUDE_MODEL",
       // Newest Opus on Poe. There is no Opus 5 bot there yet.
       defaultModel: "claude-opus-4.8",
@@ -395,6 +391,10 @@ const ROUTES: Record<ProviderKey, Partial<Record<ChannelKey, RouteSpec>>> = {
   gemini: {
     poe: {
       ...POE_SPEC,
+      dialect: "chat-completions",
+      pathSuffix: "/chat/completions",
+      // Poe's Gemini supports plain JSON mode with the field contract in the prompt.
+      startSchema: "loose",
       modelVar: "POE_GEMINI_MODEL",
       defaultModel: "gemini-3.1-pro",
       effort: CLAMPED_EFFORT,
@@ -415,14 +415,12 @@ const ROUTES: Record<ProviderKey, Partial<Record<ChannelKey, RouteSpec>>> = {
       // November 2026 (the owner's call), the fast Gemini 4 - $1.50 / $7.50
       // per 1M tokens to 3.8 Flash's $0.75 / $3.75 - with 3.8 Flash behind
       // it. The Pro pick is GOOGLE_GEMINI_PRO_MODEL (variantOverride): Gemini
-      // 4 Carbon, 3.1 Pro Preview behind it.
+      // 4 Neon, 3.1 Pro Preview behind it.
       //
-      // Gemini 4 Hydrogen and Carbon are served from Vertex AI's global
-      // location only, which an API key reaches only with the project in the
+      // Production uses the global Vertex endpoint with the project in the
       // URL: https://aiplatform.googleapis.com/v1/projects/<project number>/
       // locations/global/publishers/google - the default base below routes
-      // to a region (asia-southeast1 from Hong Kong), where both are 404 and
-      // the chain falls back (run.ts). The repo is public, so the project
+      // regionally and can miss models. The repo is public, so the project
       // numbers are not here: production sets GOOGLE_BASE_URL and
       // GOOGLE_BACKUP_BASE_URL as secrets. The global location serves 3.8
       // Flash, 3.5 Flash, 3.1 Pro Preview and 4 Argon too (probed with both
@@ -453,23 +451,15 @@ const ROUTES: Record<ProviderKey, Partial<Record<ChannelKey, RouteSpec>>> = {
       effort: GEMINI_LEVEL,
       timeoutMs: LONG_THINKING_TIMEOUT_MS,
     },
-    // The "4 Argon" pick (15 October 2026, the owner's request): Gemini 4 on
-    // the OpenCode Go subscription, not the Google credit. The gateway serves
-    // it on Google's own API - models/{id}:streamGenerateContent, the key in
-    // x-goog-api-key - and only under its documented base, opencode.ai/
-    // inference/go/v1: the /zen/go/v1 base the other routes use answers that
-    // path with an HTML page. Probed that day: the strict responseSchema held,
-    // thinkingLevel low / medium / high all accepted, streamed. The dearest
-    // model on the plan ($4 / $20 per 1M tokens, about 1,060 requests a month
-    // on its own cap), hence the More credit badge; as a "contributor" model
-    // its prompts and answers may be used to train Google's models.
+    // Go serves Argon via GenerateContent on its Google-specific base,
+    // with the Go bearer token and session header (not a Vertex key).
     opencode: {
       dialect: "gemini",
       keyVar: "OPENCODE_API_KEY",
       modelVar: "OPENCODE_GEMINI_MODEL",
-      defaultModel: "gemini-4-argon-contributor",
+      defaultModel: "gemini-4-argon",
       urlVar: "OPENCODE_GEMINI_BASE_URL",
-      defaultUrl: "https://opencode.ai/inference/go/v1",
+      defaultUrl: "https://opencode.ai/inference/go/google/v1beta",
       effort: GEMINI_LEVEL,
       timeoutMs: LONG_THINKING_TIMEOUT_MS,
     },
@@ -541,102 +531,28 @@ const ROUTES: Record<ProviderKey, Partial<Record<ChannelKey, RouteSpec>>> = {
     },
   },
   minimax: {
-    // MiniMax's own API, on the owner's MINIMAX_API_KEY - first in the chain
-    // since 23 September 2026. Their MiniMax account is a monthly token plan,
-    // not per-call billing, so this costs nothing extra per solve and leaves
-    // the OpenCode Go quota for the five providers that have nowhere else to
-    // go. The plan ends in October 2026: the default channel chain is
-    // "minimax,opencode" (DEFAULT_CHANNELS), so when MiniMax refuses the
-    // account the Worker moves the solve to OpenCode Go by itself.
-    // The endpoint is plain OpenAI chat-completions and reads images, so no
-    // separate dialect is needed - the anthropic-protocol route this provider
-    // used until 19 September 2026 is not coming back. Same model either way,
-    // spelled "MiniMax-M3" here and "minimax-m3" on the gateway.
-    minimax: {
-      dialect: "chat-completions",
-      keyVar: "MINIMAX_API_KEY",
-      urlVar: "MINIMAX_BASE_URL",
-      defaultUrl: "https://api.minimaxi.com/v1",
-      pathSuffix: "/chat/completions",
-      modelVar: "MINIMAX_MODEL",
-      // Mainland host. International deployments use https://api.minimax.io.
-      // "MiniMax-M3[1m]" selects the 1M-token context window.
-      defaultModel: "MiniMax-M3",
-      effort: CLAMPED_EFFORT,
-      // Accepts response_format but does not enforce it: on a two-problem
-      // upload it answered {"problems": [...]} with step_by_step as an
-      // array. Flagged unstructured so the prompt spells out the six-field
-      // contract, including "cover every problem inside these same fields".
-      structured: false,
-      // M3 is worth waiting for and its thinking runs long: on the B.8
-      // fixture it wrote 93-104k characters and was still going at the
-      // default 280 s, three production runs out of three. `reasoning_effort`
-      // does not shorten it (measured at every level on both routes, no
-      // monotonic relationship), so time is the only lever. Cloudflare
-      // enforces no wall-clock limit while the client is connected and the
-      // 15 s heartbeats keep the stream alive.
-      timeoutMs: LONG_THINKING_TIMEOUT_MS,
-    },
     opencode: {
-      ...OPENCODE_SPEC,
-      dialect: "chat-completions",
-      pathSuffix: "/chat/completions",
+      ...GO_CHAT_SPEC,
       modelVar: "OPENCODE_MINIMAX_MODEL",
-      // Back on 22 September 2026 after being dropped on 19 September (1/4 on
-      // the B.8 fixture on its own API, where it thought itself out of tokens
-      // at "high"). It came back on this route, on the Go subscription (no
-      // free tier on either gateway), and "minimax-m3" is a newer model than
-      // the "MiniMax-M2" that failed; MiniMax's own API returned the next day
-      // as the first channel of the chain. Verified to read the diagram: all
-      // six values from the B.8 image. "minimax-m2.7" and "minimax-m2.5" are
-      // listed by the gateway but answer 503 "Endpoint is unavailable".
-      // It wraps its reasoning in <think> tags inside the message content;
-      // stripThinkTags in shared/solution.ts removes them before parsing.
-      defaultModel: "minimax-m3",
-      effort: CLAMPED_EFFORT,
+      defaultModel: "minimax-m4",
+      // Omitting effort defaults M4 to max. Never translate None that way.
+      minEffort: "low",
+      effort: { kind: "enum", values: { low: "low", medium: "medium", high: "high", max: "max" } },
       structured: false,
-      // Same 20 minutes as the direct route: the gateway runs the same model
-      // and it ran past 280 s at "medium" (105-148k characters) and "high"
-      // (95k) on production. It was capped at "low" until 23 September 2026;
-      // the cap is gone because waiting longer beats refusing the level.
+      startSchema: "loose",
       timeoutMs: LONG_THINKING_TIMEOUT_MS,
     },
   },
-  // Back on 25 September 2026 on the route it had until 19 September, as a
-  // reader and judge; a solver again since 26 September, in Gemini's place.
-  // Its own Kimi Code endpoint (api.kimi.com) answered deployed Workers with
-  // a 403 challenge page, so the Go gateway is the way to reach it.
   kimi: {
     opencode: {
-      ...OPENCODE_SPEC,
-      dialect: "chat-completions",
-      pathSuffix: "/chat/completions",
+      ...GO_CHAT_SPEC,
       modelVar: "OPENCODE_KIMI_MODEL",
-      // The "K2.7 Code" pick, the default on cost; "K3" (kimi-k3, the K3
-      // pick since 15 October 2026 - VARIANT_ROUTES) runs on this same route
-      // with its model swapped in. At effort "low" k2.7-code misread a 4 m UDL
-      // as 6 m on the overhanging-beam fixture (13.75/36.25 for 10/30); at
-      // "medium" and above it read the same diagram correctly (55 s / 185 s),
-      // hence the floor.
-      defaultModel: "kimi-k2.7-code",
-      effort: CLAMPED_EFFORT,
-      minEffort: "medium",
-      // As a solver at "high" it answered B.8 in 138 s and 271 s - the second
-      // 9 s short of the default limit - and B.5 in 193 s (26 September 2026).
+      defaultModel: "kimi-k3.1-pro",
+      // K3.1 Pro has no medium. The separate K3 option only accepts max.
+      effort: { kind: "enum", values: { low: "low", medium: "high", high: "high", max: "max" } },
+      minEffort: "low",
       timeoutMs: LONG_THINKING_TIMEOUT_MS,
-      // Accepts a strict json_schema and does not enforce it: streamed, one
-      // interpretation in five came back as `{\n \t}` after 11k characters of
-      // reasoning that ended "Now output raw JSON" (25 September 2026). With
-      // no response_format and the shape spelled out in the prompt, five out
-      // of five came back whole.
       structured: false,
-      // Plain JSON mode from the start. Once readings were asked for in
-      // Markdown and LaTeX (26 September 2026), the strict schema - still
-      // sent first, with the field contract in the prompt - came back as
-      // `{\n \t}` three times out of three, the pass's retry included, so
-      // Kimi as the default reader never produced a reading. In JSON mode
-      // four out of four came back whole (29-56 s), as did one with no
-      // response_format.
       startSchema: "loose",
     },
   },
@@ -712,9 +628,7 @@ const ROUTES: Record<ProviderKey, Partial<Record<ChannelKey, RouteSpec>>> = {
   // job runs. Alarm routes are capped at 14 minutes. The one difference is
   // OpenCode Go's x-opencode-session header, which only that gateway wants.
   //
-  // GPT-6 Astra on OpenAI's Responses API: reads images, strict structured
-  // output, 128K output tokens, $10 / $50 per 1M tokens (2x input and 1.5x
-  // output past 272K tokens of input, which no question comes near).
+  // GPT-6.3 Astra on OpenAI Responses, with vision and strict JSON output.
   astra: {
     openai: {
       dialect: "responses",
@@ -723,7 +637,7 @@ const ROUTES: Record<ProviderKey, Partial<Record<ChannelKey, RouteSpec>>> = {
       defaultUrl: "https://api.openai.com/v1",
       pathSuffix: "/responses",
       modelVar: "OPENAI_ASTRA_MODEL",
-      defaultModel: "gpt-6-astra",
+      defaultModel: "gpt-6.3-astra",
       effort: OFFICIAL_EFFORT,
       timeoutMs: LONG_THINKING_TIMEOUT_MS,
       region: "wnam",
@@ -765,13 +679,8 @@ const DEFAULT_CHANNELS: Record<ProviderKey, ChannelKey[]> = {
   deepseek: ["opencode"],
   grok: ["opencode"],
   mimo: ["opencode"],
-  // MiniMax's own API on the owner's token plan first (MINIMAX_API_KEY), the
-  // OpenCode Go subscription second. When MiniMax refuses the account - the
-  // plan ends in October 2026 - or stops answering, the Worker moves that
-  // solve to OpenCode Go by itself and says so. Removing the MINIMAX_API_KEY
-  // secret skips straight to OpenCode Go. MINIMAX_CHANNEL="minimax" (plan
-  // only) or "opencode" (Go only) pins one.
-  minimax: ["minimax", "opencode"],
+  // No direct MiniMax channel, including when a legacy key or override remains.
+  minimax: ["opencode"],
   kimi: ["opencode"],
   muse: ["opencode"],
   haiku: ["opencode"],
@@ -793,14 +702,13 @@ const BACKUP_CHANNELS: Partial<Record<ChannelKey, ChannelKey[]>> = {
   google: ["google-backup"],
 };
 
-const CHANNEL_VAR: Record<ProviderKey, keyof WorkerEnv> = {
+const CHANNEL_VAR: Partial<Record<ProviderKey, keyof WorkerEnv>> = {
   chatgpt: "CHATGPT_CHANNEL",
   claude: "CLAUDE_CHANNEL",
   gemini: "GEMINI_CHANNEL",
   deepseek: "DEEPSEEK_CHANNEL",
   grok: "GROK_CHANNEL",
   mimo: "MIMO_CHANNEL",
-  minimax: "MINIMAX_CHANNEL",
   kimi: "KIMI_CHANNEL",
   muse: "MUSE_CHANNEL",
   haiku: "HAIKU_CHANNEL",
@@ -836,7 +744,7 @@ export type Route = {
   timeoutMs?: number;
   /**
    * Further usable channels for this provider, in order, from a chained
-   * channel var ("minimax,opencode"), or a pinned channel's backups
+   * channel var ("google,google-backup"), or a pinned channel's backups
    * (BACKUP_CHANNELS). Empty for a single channel.
    */
   fallbackChannels: ChannelKey[];
@@ -863,11 +771,13 @@ function readVar(env: WorkerEnv, name: keyof WorkerEnv) {
 
 /**
  * The channels a provider may use, in order. A channel var may be a chain -
- * "minimax,opencode" - and the Worker moves down it when a channel refuses
+ * "google,google-backup" - and the Worker moves down it when a channel refuses
  * the account or stops answering (see switchChannel in run.ts).
  */
 function channelsFor(provider: ProviderKey, env: WorkerEnv) {
-  const requested = readVar(env, CHANNEL_VAR[provider])
+  const variable = CHANNEL_VAR[provider];
+  if (!variable) return { channels: DEFAULT_CHANNELS[provider], problem: "" };
+  const requested = readVar(env, variable)
     .toLowerCase()
     .split(",")
     .map((entry) => entry.trim())
@@ -879,7 +789,7 @@ function channelsFor(provider: ProviderKey, env: WorkerEnv) {
   if (unknown) {
     return {
       channels: DEFAULT_CHANNELS[provider],
-      problem: `${CHANNEL_VAR[provider]} names "${unknown}", which is not a known channel.`,
+      problem: `${variable} names "${unknown}", which is not a known channel.`,
     };
   }
   return { channels: [...new Set(requested)] as ChannelKey[], problem: "" };
@@ -946,6 +856,10 @@ export function resolveRoute(
     .split(",")
     .map((m) => m.trim())
     .filter(Boolean);
+  const k3Only = provider === "kimi" && model === KIMI_K3;
+  // Older POE_BASE_URL overrides included the full Responses path.
+  const base = (readVar(env, spec.urlVar) || spec.defaultUrl).replace(/\/$/, "");
+  const endpoint = channel === "poe" ? base.replace(/\/(?:responses|messages|chat\/completions)$/, "") : base;
   return {
     provider,
     channel,
@@ -953,12 +867,11 @@ export function resolveRoute(
     model,
     fallbackModels,
     fallbackChannels,
-    endpoint:
-      (readVar(env, spec.urlVar) || spec.defaultUrl).replace(/\/$/, "") + (spec.pathSuffix || ""),
+    endpoint: endpoint + (spec.pathSuffix || ""),
     apiKey,
-    effort: spec.effort,
-    forceEffort: spec.forceEffort,
-    minEffort: spec.minEffort,
+    effort: k3Only ? { kind: "enum", values: { max: "max" } } : spec.effort,
+    forceEffort: k3Only ? "max" : spec.forceEffort,
+    minEffort: k3Only ? undefined : spec.minEffort,
     maxEffort: spec.maxEffort,
     timeoutMs: spec.timeoutMs,
     streaming: spec.streaming !== false,
@@ -1049,12 +962,10 @@ export const VISUAL_ROUTES: Partial<Record<ProviderKey, RouteOverride>> = {
  */
 export const VISUAL_TIMEOUT_MS = LONG_THINKING_TIMEOUT_MS;
 
-/** Health payload for one provider. Never exposes key values. */
 /**
  * The models behind a provider's picks (PROVIDER_VARIANTS), other than the
  * route's own model: Gemini's "pro" runs GOOGLE_GEMINI_PRO_MODEL on Google -
- * Gemini 4 Carbon since 14 November 2026 (the owner's call), the strongest
- * Gemini 4, with 3.1 Pro Preview behind it - and "argon" its OpenCode Go
+ * Gemini 4 Neon with 3.1 Pro Preview behind it - and "argon" its OpenCode Go
  * route (Gemini 4 Argon). "flash" is the Google route's own chain (Gemini 4
  * Hydrogen, 3.8 Flash behind it), so it needs no entry. The keys "flash" and
  * "pro" are kept for the runs and history saved with them.
@@ -1063,12 +974,12 @@ const VARIANT_ROUTES: Partial<
   Record<ProviderKey, Partial<Record<ModelVariant, { channel: ChannelKey; modelVar?: keyof WorkerEnv; defaultModel?: string }>>>
 > = {
   gemini: {
-    pro: { channel: "google", modelVar: "GOOGLE_GEMINI_PRO_MODEL", defaultModel: "gemini-4-carbon,gemini-3.1-pro-preview" },
+    pro: { channel: "google", modelVar: "GOOGLE_GEMINI_PRO_MODEL", defaultModel: "gemini-4-neon,gemini-3.1-pro-preview" },
     argon: { channel: "opencode" },
   },
-  // Kimi's "k2.7" pick is the route's own model, so it needs no entry.
+  // K3.1 Pro uses the default route. K3 remains the Expert preset.
   kimi: {
-    k3: { channel: "opencode", modelVar: "OPENCODE_KIMI_K3_MODEL", defaultModel: "kimi-k3" },
+    k3: { channel: "opencode", modelVar: "OPENCODE_KIMI_K3_MODEL", defaultModel: KIMI_K3 },
   },
   // MiMo's "flash" pick is the route's own model. "pro", V2.6 Pro, is the
   // China tier's judge (17 October 2026): the highest Artificial Analysis
@@ -1236,14 +1147,8 @@ function geminiSchema(schema: Record<string, unknown>): Record<string, unknown> 
 
 const DATA_URL = /^data:(image\/[a-z]+);base64,(.+)$/;
 
-/**
- * Gemini models that get the instructions inside the message, not as a
- * systemInstruction. Gemini 4 Carbon on Vertex AI (14 November 2026): with a
- * systemInstruction and an image together it sent nothing and Google closed
- * the connection after 60 s - four times out of four, streamed or not - while
- * the same request without the systemInstruction answered in 4-6 s, a
- * schema and the image included. Hydrogen and Argon take one as usual.
- */
+// Retain the generation-specific workaround only for explicit legacy overrides.
+// Neon, Argon and the Pro fallback accept systemInstruction.
 const GEMINI_INSTRUCTIONS_IN_MESSAGE = /^gemini-4-carbon/;
 
 function toInlineData(dataUrl: string) {
@@ -1339,7 +1244,9 @@ export function buildRequest(
       url: `${route.endpoint.replace(/\/$/, "")}/models/${encodeURIComponent(route.model)}:${method}`,
       headers: {
         // Header auth, never a query parameter - keys must not land in URLs.
-        "x-goog-api-key": route.apiKey,
+        ...(route.channel === "opencode"
+          ? { Authorization: `Bearer ${route.apiKey}` }
+          : { "x-goog-api-key": route.apiKey }),
         "Content-Type": "application/json",
         "User-Agent": UPSTREAM_UA,
         ...extraHeaders,
@@ -1756,10 +1663,7 @@ export function extractPayloadError(dialect: Dialect, payload: Record<string, un
     if (message) return message;
   }
 
-  // MiniMax's own envelope: HTTP 200 with {"base_resp": {"status_code": N,
-  // "status_msg": "..."}} and no choices when the call was refused. The code
-  // is kept in the text, "(1008)", so an ended plan reads as an account
-  // refusal (ACCOUNT_WORDS in run.ts) and moves down the channel chain.
+  // A gateway can relay a MiniMax error in a successful HTTP response.
   const baseResp = asRecord(payload.base_resp);
   const baseCode = baseResp?.status_code;
   if (typeof baseCode === "number" && baseCode !== 0) {

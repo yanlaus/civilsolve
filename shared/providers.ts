@@ -59,7 +59,7 @@ export const PROVIDER_KEYS: ProviderKey[] = [
   "qwen",
   "glm",
   // The Flagship tier's own (11 November 2026), on the vendors' official
-  // APIs: GPT-6 Astra on OpenAI's, Claude Opus 5.5 on Anthropic's. No solver
+  // APIs: GPT-6.3 Astra on OpenAI's, Claude Opus 5.5 on Anthropic's. No solver
   // card and not in the reader and judge lists: never in Custom
   // (TIER_ONLY_PROVIDERS). Astra first, so the judge sees it as Solution A.
   "astra",
@@ -92,7 +92,7 @@ export const LEGACY_PROVIDERS: ReadonlySet<ProviderKey> = new Set<ProviderKey>([
 /**
  * Providers only one tier runs: the China tier's (17 October 2026, the
  * owner's call) - Qwen3.7 Plus solves and GLM-5.3-Flash reads there - and
- * the Flagship tier's GPT-6 Astra and Claude Opus 5.5 (11 November 2026).
+ * the Flagship tier's GPT-6.3 Astra and Claude Opus 5.5 (11 November 2026).
  * None has a solver card or a place in the reader and judge lists, and a
  * list a run's own pick is missing from adds it (choicesWith). Custom shows
  * a China model only while a China preset left it picked; it never offers
@@ -145,37 +145,31 @@ export const PROVIDER_LABELS: Record<ProviderKey, string> = {
   deepseek: "DeepSeek",
   grok: "Grok",
   mimo: "MiMo",
-  minimax: "MiniMax",
+  minimax: "MiniMax M4",
   kimi: "Kimi",
   muse: "Muse Ember 1.1",
   haiku: "Claude Haiku",
   qwen: "Qwen",
   glm: "GLM",
-  astra: "GPT-6 Astra",
+  astra: "GPT-6.3 Astra",
   opus: "Claude Opus 5.5",
 };
 
 /**
  * Models one provider offers under a single card, the first being the
  * default: the card gets a switch, and the reader and judge lists one entry
- * each. Gemini since 26 September 2026, on Google Vertex AI - since 14
- * November 2026 (the owner's call) Gemini 4: 4 Hydrogen, the fast one (the
- * route's own chain, falling back to 3.8 Flash, the "Flash" pick until
- * then), or 4 Carbon, the strongest (falling back to 3.1 Pro Preview, the
- * "Pro" pick until then) - and since 15 October 2026 (the owner's request) 4
- * Argon, `gemini-4-argon-contributor` on OpenCode Go. The keys "flash" and
- * "pro" stay, for the runs and history saved with them. Kimi since
- * 15 October 2026 (the owner's request): K2.7 Code, as before, or K3. The
- * worker maps a variant onto a model in variantOverride (worker/channels.ts).
+ * each. "flash" and "pro" stay stable for Gemini across generations.
+ * Kimi's retired "k2.7" is only accepted from earlier clients and history.
+ * The worker maps a variant onto a model in variantOverride (worker/channels.ts).
  */
-export type ModelVariant = "flash" | "pro" | "argon" | "haiku" | "opus" | "k2.7" | "k3";
+export type ModelVariant = "flash" | "pro" | "argon" | "haiku" | "opus" | "k2.7" | "k3.1-pro" | "k3";
 
 export const PROVIDER_VARIANTS: Partial<
   Record<ProviderKey, ReadonlyArray<{ key: ModelVariant; label: string; shortLabel: string }>>
 > = {
   gemini: [
     { key: "flash", label: "4 Hydrogen", shortLabel: "4 Hydrogen" },
-    { key: "pro", label: "4 Carbon", shortLabel: "4 Carbon" },
+    { key: "pro", label: "4 Neon", shortLabel: "4 Neon" },
     { key: "argon", label: "4 Argon", shortLabel: "4 Argon" },
   ],
   claude: [
@@ -183,7 +177,7 @@ export const PROVIDER_VARIANTS: Partial<
     { key: "opus", label: "Opus", shortLabel: "Opus" },
   ],
   kimi: [
-    { key: "k2.7", label: "K2.7 Code", shortLabel: "K2.7 Code" },
+    { key: "k3.1-pro", label: "K3.1 Pro", shortLabel: "K3.1 Pro" },
     { key: "k3", label: "K3", shortLabel: "K3" },
   ],
   // V2.6 Pro since 17 October 2026: the China tier's judge. It is also a pick
@@ -194,20 +188,44 @@ export const PROVIDER_VARIANTS: Partial<
   ],
 };
 
+/** Retried requests from a pre-upgrade tab must use an available model. */
+export function currentVariant<T>(provider: ProviderKey, variant: T): T | "k3.1-pro" {
+  return provider === "kimi" && variant === "k2.7" ? "k3.1-pro" : variant;
+}
+
 export function isVariantOf(provider: ProviderKey, value: unknown): value is ModelVariant {
   return Boolean(PROVIDER_VARIANTS[provider]?.some((variant) => variant.key === value));
 }
 
-/** "Gemini (4 Carbon)" - a provider's name with the model picked, when it offers several. */
+/** "Gemini (4 Neon)" - a provider's name with the model picked, when it offers several. */
 export function providerDisplayName(provider: ProviderKey, variant?: ModelVariant) {
   // Before variants existed, "claude" always meant Opus. Preserve old records.
   if (provider === "claude") return variant === "haiku" ? "Claude Haiku" : "Claude Opus";
-  const label = PROVIDER_VARIANTS[provider]?.find((entry) => entry.key === variant)?.label;
+  const label = PROVIDER_VARIANTS[provider]?.find((entry) => entry.key === currentVariant(provider, variant))?.label;
   return label ? `${PROVIDER_LABELS[provider]} (${label})` : PROVIDER_LABELS[provider];
 }
 
-/** Older runs used the same Muse key for Spark. Some records kept only the provider. */
+/** Render saved answers using the model that answered, including legacy ids and fallbacks. */
 export function recordedProviderName(provider: ProviderKey, variant?: ModelVariant, model?: string | null) {
+  if (provider === "gemini") {
+    if (model?.startsWith("gemini-4-carbon")) return "Gemini (4 Carbon)";
+    if (model?.startsWith("gemini-3.1-pro")) return "Gemini (3.1 Pro)";
+    if (model?.startsWith("gemini-4-neon")) return "Gemini (4 Neon)";
+    if (!model && variant === "pro") return "Gemini (Pro)";
+  }
+  if (provider === "kimi") {
+    if (model?.startsWith("kimi-k2.7") || (!model && variant === "k2.7")) return "Kimi (K2.7 Code)";
+    if (model?.startsWith("kimi-k3.1-pro")) return "Kimi (K3.1 Pro)";
+    if (model === "kimi-k3") return "Kimi (K3)";
+  }
+  if (provider === "astra") {
+    if (model?.startsWith("gpt-6-astra")) return "GPT-6 Astra";
+    if (!model) return "GPT Astra";
+  }
+  if (provider === "minimax") {
+    if (model?.toLowerCase().startsWith("minimax-m3")) return "MiniMax M3";
+    if (!model) return "MiniMax";
+  }
   if (provider === "muse") {
     if (model?.startsWith("muse-spark-")) return "Muse Spark";
     if (!model?.startsWith("muse-ember-")) return "Muse";
@@ -225,7 +243,8 @@ export type ModelChoice = { provider: ProviderKey; variant?: ModelVariant };
 export function canonicalChoice(choice: ModelChoice): ModelChoice {
   if (choice.provider === "haiku") return { provider: "claude", variant: "haiku" };
   if (choice.provider === "claude" && !choice.variant) return { provider: "claude", variant: "opus" };
-  return choice;
+  const variant = currentVariant(choice.provider, choice.variant);
+  return variant === choice.variant ? choice : { ...choice, variant };
 }
 
 export function choiceKey(choice: ModelChoice) {
@@ -233,8 +252,9 @@ export function choiceKey(choice: ModelChoice) {
 }
 
 export function parseChoice(value: string): ModelChoice | null {
-  const [provider, variant] = value.split(":");
+  const [provider, stored] = value.split(":");
   if (!isProviderKey(provider)) return null;
+  const variant = currentVariant(provider, stored);
   if (variant === undefined) return { provider };
   return isVariantOf(provider, variant) ? { provider, variant } : null;
 }
@@ -270,9 +290,8 @@ export const CHINA_PROVIDERS: ReadonlySet<ProviderKey> = new Set<ProviderKey>([
  * Grok is the heaviest draw per solve on the owner's OpenCode Go plan after
  * Gemini 4 Argon ($4 / $20 per 1M tokens to Grok's $2 / $6, about 1,060
  * requests a month on its own cap - October 2026) and Kimi K3 ($3 / $15,
- * about 490 a month, to K2.7 Code's $0.95 / $4 and 6,750). The Flagship
- * tier's two are billed per token on the vendors' prepaid API credit: GPT-6
- * Astra at $10 / $50 per 1M tokens, Claude Opus 5.5 at $4 / $20.
+ * compared with $2 / $10 for K3.1 Pro). The Flagship tier's two use prepaid
+ * API credit at $8 / $40 per 1M tokens for Astra and $4 / $20 for Opus 5.5.
  */
 export const HIGHER_CREDIT_PROVIDERS: ReadonlySet<ProviderKey> = new Set<ProviderKey>([
   "grok",
@@ -371,9 +390,9 @@ export const DEFAULT_CLASSIFIER: ModelChoice = { provider: "deepseek" };
  * The upstream accounts. "openai" and "anthropic" (11 November 2026) are the
  * vendors' own APIs, on the owner's prepaid credit, for the Flagship tier.
  */
-export type ChannelKey = "poe" | "opencode" | "google" | "google-backup" | "minimax" | "openai" | "anthropic";
+export type ChannelKey = "poe" | "opencode" | "google" | "google-backup" | "openai" | "anthropic";
 
-export const CHANNEL_KEYS: ChannelKey[] = ["poe", "opencode", "google", "google-backup", "minimax", "openai", "anthropic"];
+export const CHANNEL_KEYS: ChannelKey[] = ["poe", "opencode", "google", "google-backup", "openai", "anthropic"];
 
 export function isChannelKey(value: string): value is ChannelKey {
   return (CHANNEL_KEYS as string[]).includes(value);
@@ -385,7 +404,6 @@ export const CHANNEL_LABELS: Record<ChannelKey, string> = {
   opencode: "OpenCode Go",
   google: "Google Vertex AI",
   "google-backup": "Google Vertex AI, backup key",
-  minimax: "MiniMax",
   openai: "OpenAI API",
   anthropic: "Anthropic API",
 };

@@ -80,11 +80,8 @@ const EXPERT_SOLVERS: Pick<Preset, "providers" | "variants" | "effort" | "judge"
 export const CHINA_JUDGE: ModelChoice = { provider: "mimo", variant: "pro" };
 
 /**
- * China's solvers, the owner's picks of 17 October 2026 from the cheap China
- * models on OpenCode Go (Kimi K3 and the other dear ones left out): DeepSeek
- * V4.1 Flash, MiniMax M3 and Qwen3.7 Plus - each right on the pipe
- * bifurcation at high, in 126 s, 87 s and 133 s. GLM-5.3-Flash, right once in
- * three, only reads. MiniMax runs on its own API first while that plan lasts.
+ * China's three solvers and GLM, its first reader, all run on OpenCode Go.
+ * MiniMax M4 uses the same route for solving and reading.
  */
 const CHINA_SOLVERS: Pick<Preset, "providers" | "effort" | "judge"> = {
   providers: ["deepseek", "minimax", "qwen"],
@@ -92,14 +89,13 @@ const CHINA_SOLVERS: Pick<Preset, "providers" | "effort" | "judge"> = {
   judge: CHINA_JUDGE,
 };
 
-/** Flagship's judge (the owner's pick): Claude Opus 5.5, at $4 / $20 per 1M tokens to Astra's $10 / $50. */
+/** Flagship's judge (the owner's pick): Claude Opus 5.5, at $4 / $20 per 1M tokens to Astra's $8 / $40. */
 export const FLAGSHIP_JUDGE: ModelChoice = { provider: "opus" };
 
 /**
- * Flagship's solvers, the owner's picks of 11 November 2026: GPT-6 Astra on
+ * Flagship's solvers, the owner's picks of 11 November 2026: GPT-6.3 Astra on
  * OpenAI's API and Claude Opus 5.5 on Anthropic's, each billed per token on
- * the owner's prepaid credit there - roughly US$0.5-1.5 and US$0.2-0.6 a
- * solve at high. They run here and nowhere else - never in Custom
+ * the owner's prepaid credit. They run in Flagship only, never in Custom
  * (customPicks) - and only to read, solve and judge (FLAGSHIP_PROVIDERS).
  */
 const FLAGSHIP_SOLVERS: Pick<Preset, "providers" | "effort" | "judge"> = {
@@ -123,9 +119,7 @@ export const PRESETS: Record<Exclude<SolveMode, "custom">, Record<Tier, Preset>>
       readers: [{ provider: "grok" }, { provider: "gemini", variant: "argon" }],
       reconciler: { provider: "kimi", variant: "k3" },
     },
-    // GLM-5.3-Flash and MiniMax M3 read (both right on the beam diagram, in
-    // 8 s and 7 s), DeepSeek reconciles (15 s), and MiMo V2.6 Pro
-    // cross-checks once the answers are in.
+    // GLM-5.3-Flash and MiniMax M4 read. DeepSeek reconciles their readings.
     china: {
       ...CHINA_SOLVERS,
       verify: true,
@@ -166,19 +160,19 @@ export const TIERS: Array<{ key: Tier; title: string; chinese: string; blurb: st
     key: "expert",
     title: "Expert",
     chinese: "專家",
-    blurb: "Each brand's top model: Kimi K3, Gemini 4 Argon and Grok 4.7, and Claude Opus to cross-check. Slower, and uses much more credit.",
+    blurb: "Kimi K3 (Max), Gemini 4 Argon and Grok 4.7, and Claude Opus to cross-check. Slower, and uses much more credit.",
   },
   {
     key: "china",
     title: "China",
     chinese: "中國",
-    blurb: "Cheap China models: DeepSeek, MiniMax M3 and Qwen3.7 Plus solve, and MiMo V2.6 Pro cross-checks - thoroughly, but it can take about 10 minutes (DeepSeek takes over if it fails).",
+    blurb: "DeepSeek, MiniMax M4 and Qwen3.7 Plus solve, and MiMo V2.6 Pro cross-checks - thoroughly, but it can take about 10 minutes (DeepSeek takes over if it fails).",
   },
   {
     key: "flagship",
     title: "Flagship",
     chinese: "旗艦",
-    blurb: "OpenAI's and Anthropic's flagships on their official APIs: GPT-6 Astra and Claude Opus 5.5 solve, and Opus 5.5 cross-checks.",
+    blurb: "GPT-6.3 Astra and Claude Opus 5.5 solve, and Opus 5.5 cross-checks.",
   },
 ];
 
@@ -201,7 +195,7 @@ export type FormPicks = {
 /**
  * What Custom starts from when the student leaves a preset for it: the
  * preset's picks (the owner, 16 October 2026), with the Flagship tier's
- * models taken out - Custom never offers GPT-6 Astra or Claude Opus 5.5 (14
+ * models taken out - Custom never offers GPT-6.3 Astra or Claude Opus 5.5 (14
  * November 2026, the owner's call). Each one goes for the default in its
  * place: the Smart solvers when no solver is left, the default readers,
  * reconciler and judge.

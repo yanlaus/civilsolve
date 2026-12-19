@@ -129,7 +129,8 @@ test("Haiku and Opus use their own channel, dialect, key, model and effort", () 
   assert.equal(haiku.minEffort, "high");
   assert.equal(haiku.timeoutMs, 20 * 60000);
   assert.equal(opus.channel, "poe");
-  assert.equal(opus.dialect, "responses");
+  assert.equal(opus.dialect, "messages");
+  assert.equal(opus.endpoint, "https://api.poe.com/v1/messages");
   assert.equal(opus.apiKey, env.POE_API_KEY);
   assert.equal(opus.model, "claude-opus-4.8");
   assert.equal(opus.minEffort, undefined);
@@ -179,6 +180,137 @@ test("old Haiku runs and old unversioned Claude picks retain their original mode
   try { assert.deepEqual(app.loadRun(), saved); } finally { delete globalThis.window; }
 });
 
+test("Poe selects a protocol per bot, including old full endpoint overrides", () => {
+  for (const POE_BASE_URL of [undefined, "https://api.poe.com/v1/", "https://api.poe.com/v1/responses"]) {
+    const config = { POE_API_KEY: env.POE_API_KEY, POE_BASE_URL };
+    const chat = app.resolveRoute("chatgpt", config, { channel: "poe" });
+    assert.equal(chat.endpoint, "https://api.poe.com/v1/responses");
+    assert.equal(chat.dialect, "responses");
+    assert.equal(route("opus", config).endpoint, "https://api.poe.com/v1/messages");
+    const { task, routeOverride } = app.buildTask("interpret", "gemini", body, config).params;
+    const reader = app.resolveRoute("gemini", config, routeOverride);
+    assert.equal(reader.model, "gemini-3.1-pro");
+    assert.equal(reader.dialect, "chat-completions");
+    assert.equal(reader.endpoint, "https://api.poe.com/v1/chat/completions");
+    const req = app.buildRequest(reader, { reasoning: true, schema: reader.startSchema }, task, "high", true);
+    const sent = JSON.parse(req.body);
+    assert.equal(req.headers.Authorization, "Bearer " + env.POE_API_KEY);
+    assert.equal(sent.response_format.type, "json_object");
+    assert.equal(sent.messages[1].content[1].image_url.url, image);
+    assert.equal(sent.reasoning_effort, "high");
+  }
+});
+
+test("MiniMax M4 is Go-only even with stale direct credentials, URL and channel settings", () => {
+  const old = { MINIMAX_API_KEY: "fake-old", MINIMAX_BASE_URL: "https://old.invalid", MINIMAX_CHANNEL: "minimax" };
+  assert.equal(app.routeStatus("minimax", old).configured, false);
+  const r = app.resolveRoute("minimax", { ...env, ...old });
+  assert.equal(r.channel, "opencode");
+  assert.equal(r.apiKey, env.OPENCODE_API_KEY);
+  assert.deepEqual(r.fallbackChannels, []);
+  assert.equal(r.model, "minimax-m4");
+  assert.equal(r.minEffort, "low");
+  assert.equal(app.effortBand(app.routeStatus("minimax", env)).clamp("none"), "low");
+  assert.equal(r.effort.values.max, "max");
+  assert.equal(r.endpoint, "https://opencode.ai/inference/go/openai/v1/chat/completions");
+});
+
+test("Kimi K3.1 Pro replaces K2.7 for new requests while Expert keeps K3", () => {
+  assert.deepEqual(app.MODEL_CHOICES.filter(c => c.provider === "kimi").map(app.choiceKey), ["kimi:k3.1-pro", "kimi:k3"]);
+  assert.deepEqual(app.canonicalChoice({ provider: "kimi", variant: "k2.7" }), { provider: "kimi", variant: "k3.1-pro" });
+  assert.equal(app.choiceKey(app.parseChoice("kimi:k2.7")), "kimi:k3.1-pro");
+  const status = app.routeStatus("kimi", env);
+  assert.equal(status.model, "kimi-k3.1-pro");
+  assert.equal(status.variantStatuses.k3.forcedEffort, "max");
+  assert.equal(app.PRESETS.quick.expert.variants.kimi, "k3");
+  assert.equal(app.PRESETS.careful.expert.reconciler.variant, "k3");
+  assert.equal(app.PRESETS.careful.expert.effort, "high");
+  for (const variant of [undefined, "k2.7", "k3.1-pro", "k3"]) {
+    const { task, routeOverride } = app.buildTask("solve", "kimi", { ...body, variant }, env).params;
+    const r = app.resolveRoute("kimi", env, routeOverride);
+    assert.equal(r.model, variant === "k3" ? "kimi-k3" : "kimi-k3.1-pro");
+    for (const level of ["low", "medium", "high", "max"]) {
+      const req = app.buildRequest(r, { reasoning: true, schema: r.startSchema }, task, r.forceEffort ?? level, true);
+      assert.equal(JSON.parse(req.body).reasoning_effort, variant === "k3" ? "max" : level === "medium" ? "high" : level);
+    }
+  }
+  assert.equal(app.buildTask("solve", "gemini", { ...body, variant: "k2.7" }, env).status, 400);
+});
+
+test("old records, actual fallbacks and new results keep distinct labels", () => {
+  for (const [provider, variant, model, name] of [
+    ["kimi", "k2.7", "kimi-k2.7-code", "Kimi (K2.7 Code)"],
+    ["kimi", "k2.7", "kimi-k3.1-pro", "Kimi (K3.1 Pro)"],
+    ["kimi", "k3", "kimi-k3", "Kimi (K3)"],
+    ["gemini", "pro", "gemini-4-carbon", "Gemini (4 Carbon)"],
+    ["gemini", "pro", "gemini-4-neon", "Gemini (4 Neon)"],
+    ["gemini", "pro", "gemini-3.1-pro-preview", "Gemini (3.1 Pro)"],
+    ["minimax", undefined, "MiniMax-M3", "MiniMax M3"],
+    ["minimax", undefined, "minimax-m4", "MiniMax M4"],
+    ["astra", undefined, "gpt-6-astra", "GPT-6 Astra"],
+    ["astra", undefined, "gpt-6.3-astra", "GPT-6.3 Astra"],
+  ]) assert.equal(app.recordedProviderName(provider, variant, model), name);
+});
+
+test("all eligible roles and revisions resolve the upgraded routes with native images", () => {
+  const revision = { previous: "Original", instructions: "Check again" };
+  const config = { ...env, OPENAI_API_KEY: "fake-openai-key", GOOGLE_BACKUP_API_KEY: "fake-backup" };
+  const cases = [
+    ["solve", {}], ["solve", { revision }], ["interpret", {}],
+    ["interpret", { mode: "verify", interpretations: ["A", "B"] }],
+    ["interpret", { mode: "revise", current: "A", instructions: "Check span" }],
+    ["judge", {}], ["judge", { revision }], ["ask", {}],
+    ["study", { kind: "approach", solutions: ["A"] }],
+    ["study", { kind: "explain", solutions: ["B"], revision }], ["align", {}], ["classify", {}],
+  ];
+  for (const [provider, variant, model, channel] of [
+    ["astra", undefined, "gpt-6.3-astra", "openai"], ["gemini", "pro", "gemini-4-neon", "google"],
+    ["gemini", "argon", "gemini-4-argon", "opencode"], ["claude", "opus", "claude-opus-4.8", "poe"],
+    ["minimax", undefined, "minimax-m4", "opencode"], ["kimi", "k3.1-pro", "kimi-k3.1-pro", "opencode"],
+    ["kimi", "k3", "kimi-k3", "opencode"],
+  ]) {
+    for (const [kind, fields] of cases) {
+      const built = app.buildTask(kind, provider, { ...body, variant, ...fields }, config);
+      if (provider === "astra" && !["solve", "interpret", "judge"].includes(kind)) {
+        assert.equal(built.status, 400);
+        continue;
+      }
+      assert.ok(built.params, provider + " " + kind + ": " + built.error);
+      const { task, effort, routeOverride } = built.params;
+      const r = app.resolveRoute(provider, config, routeOverride);
+      assert.equal(r.channel, channel);
+      assert.equal(r.model, model);
+      const req = app.buildRequest(r, { reasoning: true, schema: r.startSchema }, task, r.forceEffort ?? effort, true);
+      assert.ok(req.body.includes("aW1hZ2U=") === (kind !== "align"));
+      assert.ok(!req.url.includes("fake-"));
+      if (channel === "opencode") assert.equal(req.headers["x-opencode-session"], task.session);
+    }
+    assert.equal(app.buildTask("visualize", provider, { ...body, variant }, config).status, 400);
+  }
+});
+
+test("Google model eligibility denial falls back on the same key and reports the actual model", async () => {
+  const originalFetch = globalThis.fetch;
+  const asked = [];
+  try {
+    globalThis.fetch = async (url, init) => {
+      asked.push([String(url).match(/models\/([^:]+):/)[1], init.headers["x-goog-api-key"]]);
+      if (asked.length === 1) {
+        return Response.json({ error: { message: "Access requires an eligible paid billing account in a supported region, subject to our terms and policies." } }, { status: 403 });
+      }
+      return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ answer: "A is a pin." }) }] }, finishReason: "STOP" }] });
+    };
+    const cfg = { ...env, GOOGLE_BACKUP_API_KEY: "fake-backup" };
+    const { params } = app.buildTask("ask", "gemini", { ...body, variant: "pro" }, cfg);
+    const events = [];
+    await app.runTask({ event: async e => events.push(e), heartbeat() {}, close: async () => {} }, params);
+    assert.deepEqual(asked, [["gemini-4-neon", env.GOOGLE_API_KEY], ["gemini-3.1-pro-preview", env.GOOGLE_API_KEY]]);
+    assert.equal(events.at(-1).type, "done");
+    assert.equal(events.at(-1).model, "gemini-3.1-pro-preview");
+    assert.ok(events.some(event => event.message?.includes("HTTP 403")));
+  } finally { globalThis.fetch = originalFetch; }
+});
+
 test("China tier: its own solvers and readers, MiMo V2.6 Pro judging with DeepSeek behind it", () => {
   for (const mode of ["quick", "careful"]) {
     assert.deepEqual(app.PRESETS[mode].china.providers, ["deepseek", "minimax", "qwen"]);
@@ -206,20 +338,20 @@ test("China tier: its own solvers and readers, MiMo V2.6 Pro judging with DeepSe
   assert.equal(app.resolveRoute("mimo", env).model, "mimo-v2.6-flash");
 });
 
-test("Gemini runs Gemini 4 - Hydrogen, Carbon, Argon - with Gemini 3 behind it, and keeps its backup account", () => {
+test("Gemini runs Gemini 4 - Hydrogen, Neon, Argon - with Gemini 3 behind it, and keeps its backup account", () => {
   assert.deepEqual(app.PROVIDER_VARIANTS.gemini.map(v => v.key), ["flash", "pro", "argon"]);
-  assert.deepEqual(app.PROVIDER_VARIANTS.gemini.map(v => v.shortLabel), ["4 Hydrogen", "4 Carbon", "4 Argon"]);
+  assert.deepEqual(app.PROVIDER_VARIANTS.gemini.map(v => v.shortLabel), ["4 Hydrogen", "4 Neon", "4 Argon"]);
   assert.equal(app.providerDisplayName("gemini", "flash"), "Gemini (4 Hydrogen)");
   const config = { GOOGLE_BACKUP_API_KEY: "fake-backup" };
   const pro = app.resolveRoute("gemini", config, app.variantOverride("gemini", "pro", config));
   assert.equal(pro.channel, "google-backup");
-  assert.equal(pro.model, "gemini-4-carbon");
+  assert.equal(pro.model, "gemini-4-neon");
   assert.deepEqual(pro.fallbackModels, ["gemini-3.1-pro-preview"]);
   const flash = app.resolveRoute("gemini", env);
   assert.equal(flash.model, "gemini-4-hydrogen");
   assert.deepEqual(flash.fallbackModels, ["gemini-3.8-flash"]);
   assert.equal(app.routeStatus("gemini", env).variants.flash, "gemini-4-hydrogen");
-  assert.equal(app.routeStatus("gemini", env).variants.pro, "gemini-4-carbon");
+  assert.equal(app.routeStatus("gemini", env).variants.pro, "gemini-4-neon");
   // The reading pass's Gemini reader too.
   const reader = app.resolveRoute("gemini", env, app.interpretOverride("gemini", env));
   assert.equal(reader.model, "gemini-4-hydrogen");
@@ -229,23 +361,33 @@ test("Gemini runs Gemini 4 - Hydrogen, Carbon, Argon - with Gemini 3 behind it, 
   assert.equal(app.resolveRoute("gemini", { ...env, GOOGLE_BASE_URL: global }).endpoint, global);
 });
 
-test("Gemini 4 Carbon gets its instructions in the message, every other Gemini as a system instruction", () => {
-  const caps = { reasoning: true, schema: "strict" };
-  const task = app.buildTask("solve", "gemini", { ...body, variant: "pro" }, env).params.task;
-  const pro = app.resolveRoute("gemini", env, app.variantOverride("gemini", "pro", env));
-  const carbon = JSON.parse(app.buildRequest(pro, caps, task, "high", true).body);
-  assert.equal(carbon.systemInstruction, undefined);
-  const parts = carbon.contents[0].parts;
-  assert.equal(parts[0].text, task.instructions);
-  assert.ok(parts.some((part) => part.inline_data), "the image is still sent");
-  assert.ok(carbon.generationConfig.responseSchema, "the schema is still sent");
-  assert.equal(carbon.generationConfig.thinkingConfig.thinkingLevel, "high");
-  // 3.1 Pro Preview behind it, Hydrogen and 3.8 Flash take one as before.
-  for (const model of ["gemini-3.1-pro-preview", "gemini-4-hydrogen", "gemini-3.8-flash"]) {
-    const sent = JSON.parse(app.buildRequest({ ...pro, model }, caps, task, "high", true).body);
-    assert.equal(sent.systemInstruction.parts[0].text, task.instructions, model);
-    assert.notEqual(sent.contents[0].parts[0].text, task.instructions, model);
+test("Neon and Argon send native vision with the correct endpoint, schema and authentication", () => {
+  for (const variant of ["pro", "argon", "flash"]) {
+    const { task, routeOverride } = app.buildTask("solve", "gemini", { ...body, variant }, env).params;
+    const route = app.resolveRoute("gemini", env, routeOverride);
+    for (const model of [route.model, ...route.fallbackModels]) {
+      const req = app.buildRequest({ ...route, model }, { reasoning: true, schema: "strict" }, task, "high", true);
+      const sent = JSON.parse(req.body);
+      assert.equal(sent.systemInstruction.parts[0].text, task.instructions);
+      assert.notEqual(sent.contents[0].parts[0].text, task.instructions);
+      assert.ok(sent.contents[0].parts.some(p => p.inline_data?.data === "aW1hZ2U="));
+      assert.ok(sent.generationConfig.responseSchema);
+      assert.equal(sent.generationConfig.thinkingConfig.thinkingLevel, "high");
+      assert.ok(!req.url.includes("fake-"));
+      if (variant === "argon") {
+        assert.equal(req.url, "https://opencode.ai/inference/go/google/v1beta/models/gemini-4-argon:streamGenerateContent?alt=sse");
+        assert.equal(req.headers.Authorization, "Bearer " + env.OPENCODE_API_KEY);
+        assert.equal(req.headers["x-opencode-session"], task.session);
+        assert.equal(req.headers["x-goog-api-key"], undefined);
+      } else {
+        assert.equal(req.headers["x-goog-api-key"], env.GOOGLE_API_KEY);
+        assert.equal(req.headers.Authorization, undefined);
+        assert.equal(req.headers["x-opencode-session"], undefined);
+      }
+    }
   }
+  assert.equal(app.PRESETS.careful.expert.readers[1].variant, "argon");
+  assert.equal(app.PRESETS.quick.expert.variants.gemini, "argon");
 });
 
 test("a model the location does not serve (404) hands over to the next in the chain", async () => {
@@ -268,7 +410,7 @@ test("a model the location does not serve (404) hands over to the next in the ch
   } finally { globalThis.fetch = originalFetch; }
 });
 
-test("real runner sends native vision and Haiku's effort through Messages, Opus through Responses", async () => {
+test("real runner sends native vision through Go and Poe Messages and filters thinking from streamed Opus", async () => {
   const originalFetch = globalThis.fetch;
   try {
     for (const variant of ["haiku", "opus"]) {
@@ -284,20 +426,35 @@ test("real runner sends native vision and Haiku's effort through Messages, Opus 
           assert.equal(sent.messages[0].content[0].type, "image");
           return Response.json({ content: [{ type: "text", text: JSON.stringify({ answer: "The load is balanced." }) }], stop_reason: "end_turn" });
         }
-        assert.match(url, /poe\.com\/v1\/responses$/);
+        assert.equal(url, "https://api.poe.com/v1/messages");
         assert.equal(sent.model, "claude-opus-4.8");
-        return Response.json({ output_text: JSON.stringify({ answer: "The load is balanced." }) });
+        assert.equal(init.headers["x-api-key"], env.POE_API_KEY);
+        assert.equal(init.headers["anthropic-version"], "2023-06-01");
+        assert.equal(sent.messages[0].content[0].source.data, "aW1hZ2U=");
+        assert.equal(sent.output_config.effort, "medium");
+        assert.equal(sent.thinking.type, "adaptive");
+        assert.equal(sent.stream, true);
+        const frames = [
+          { type: "content_block_delta", delta: { type: "thinking_delta", thinking: "hidden" } },
+          { type: "content_block_delta", delta: { type: "text_delta", text: JSON.stringify({ answer: "The load is balanced." }) } },
+          { type: "message_delta", delta: { stop_reason: "end_turn" } },
+          { type: "message_stop" },
+        ];
+        return new Response(frames.map(event => "data: " + JSON.stringify(event) + "\n\n").join(""), {
+          headers: { "content-type": "text/event-stream" },
+        });
       };
       const built = app.buildTask("ask", "claude", { ...body, variant, effort: "medium" }, env);
       const events = [];
       await app.runTask({ event: async e => events.push(e), heartbeat() {}, close: async () => {} }, built.params);
       assert.equal(events.at(-1).type, "done", events.at(-1).message);
       assert.equal(calls, 1);
+      assert.ok(!JSON.stringify(events).includes("hidden"));
     }
   } finally { globalThis.fetch = originalFetch; }
 });
 
-test("Flagship tier: GPT-6 Astra and Claude Opus 5.5 solve, Astra reconciles, Opus 5.5 judges", () => {
+test("Flagship tier: GPT-6.3 Astra and Claude Opus 5.5 solve, Astra reconciles, Opus 5.5 judges", () => {
   for (const mode of ["quick", "careful"]) {
     assert.deepEqual(app.PRESETS[mode].flagship.providers, ["astra", "opus"]);
     assert.equal(app.PRESETS[mode].flagship.effort, "high");
@@ -319,7 +476,7 @@ test("Flagship tier: GPT-6 Astra and Claude Opus 5.5 solve, Astra reconciles, Op
     assert.equal(app.usesMoreCredit(key), true);
   }
   assert.equal(app.resolveRoute("claude", env, app.variantOverride("claude", "opus", env)).model, "claude-opus-4.8");
-  assert.equal(app.providerDisplayName("astra"), "GPT-6 Astra");
+  assert.equal(app.providerDisplayName("astra"), "GPT-6.3 Astra");
   assert.equal(app.providerDisplayName("opus"), "Claude Opus 5.5");
   // The judge sees Astra as Solution A.
   assert.ok(app.PROVIDER_KEYS.indexOf("astra") < app.PROVIDER_KEYS.indexOf("opus"));
@@ -331,9 +488,9 @@ test("Flagship routes: the vendors' own APIs, started in the alarm in North Amer
   assert.equal(astra.channel, "openai");
   assert.equal(astra.dialect, "responses");
   assert.equal(astra.endpoint, "https://api.openai.com/v1/responses");
-  assert.equal(astra.model, "gpt-6-astra");
+  assert.equal(astra.model, "gpt-6.3-astra");
   assert.equal(astra.apiKey, "fake-openai-key");
-  assert.equal(astra.label, "GPT-6 Astra (via OpenAI API)");
+  assert.equal(astra.label, "GPT-6.3 Astra (via OpenAI API)");
   const opus = app.resolveRoute("opus", config);
   assert.equal(opus.channel, "anthropic");
   assert.equal(opus.dialect, "messages");
@@ -371,7 +528,7 @@ test("real runner sends Astra through OpenAI's Responses API and Opus 5.5 throug
         if (provider === "astra") {
           assert.equal(url, "https://api.openai.com/v1/responses");
           assert.equal(headers.Authorization, "Bearer fake-openai-key");
-          assert.equal(sent.model, "gpt-6-astra");
+          assert.equal(sent.model, "gpt-6.3-astra");
           assert.equal(sent.reasoning.effort, sentEffort);
           return Response.json({ output_text: JSON.stringify({ title: "Q1", interpreted_problem: "A beam.", assumptions: "None.", step_by_step: "**Step 1 - Reactions**", final_answer: "R_A = 50 kN", latex_body: "", diagrams: [] }) });
         }
@@ -411,7 +568,7 @@ test("the official APIs are called exactly as OpenCode Go is: same body, same he
     assert.ok(session);
     assert.deepEqual(Object.keys(a.headers).sort(), Object.keys(gatewayHeaders).sort());
   };
-  // GPT-6 Astra as ChatGPT (Luna) on OpenCode Go: the Responses API.
+  // GPT-6.3 Astra as ChatGPT (Luna) on OpenCode Go: the Responses API.
   pair(app.resolveRoute("astra", config), app.resolveRoute("chatgpt", config));
   // Claude Opus 5.5 as Claude Haiku on OpenCode Go: the Messages API.
   pair(app.resolveRoute("opus", config), route("haiku", config));

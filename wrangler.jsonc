@@ -19,7 +19,6 @@
   // one place to read and change it. Add a var here only to depart from a
   // default; `WorkerEnv` in worker/channels.ts lists every one, and GET
   // /api/health reports what is in effect. For example:
-  //   "MINIMAX_CHANNEL": "opencode",   // MiniMax on the Go plan only
   //   "NO_STREAM": "deepseek",         // only if the account drops to the free plan
   // Every model must be vision-capable - verify with an image before
   // changing one (AGENTS.md). List what a key can see with:

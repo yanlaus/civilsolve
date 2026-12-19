@@ -37,6 +37,7 @@ export type HistoryEntry = {
   verdict?: {
     judge: ProviderKey;
     variant?: ModelVariant;
+    model?: string;
     correct: ProviderKey[];
     graded: ProviderKey[];
     finalAnswer: string;

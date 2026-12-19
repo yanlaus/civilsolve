@@ -376,7 +376,7 @@ export default function SolutionPanel({
   const visibleProviders = SOLUTION_TAB_ORDER.filter(
     (provider) => runs[provider.key].status !== "idle",
   );
-  // "Gemini (4 Carbon)" when the run picked one of a provider's models.
+  // "Gemini (4 Neon)" when the run picked one of a provider's models.
   const nameOf = (key: ProviderKey) => solverName(key, runs, variants);
   const firstDone = visibleProviders.find(
     (provider) => runs[provider.key].status === "done",

@@ -6,7 +6,7 @@ import { choiceKey, MODEL_CHOICES, servesPurpose, type ModelChoice, type ModelPu
  * question - with `current` added when the list leaves it out and it serves
  * that purpose: a tier's own model (TIER_ONLY_PROVIDERS), such as the China
  * tier's GLM-5.3-Flash carried into Custom, or Qwen asked about its own
- * solution. A Flagship model (GPT-6 Astra, Claude Opus 5.5) is listed for
+ * solution. A Flagship model (GPT-6.3 Astra, Claude Opus 5.5) is listed for
  * reading, solving and judging only, never for anything else, and never
  * added for it either (servesPurpose).
  */

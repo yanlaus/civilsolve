@@ -38,6 +38,7 @@ import {
   type EffortKey,
 } from "../shared/prompt";
 import {
+  currentVariant,
   isProviderKey,
   isSolverKey,
   isVariantOf,
@@ -172,7 +173,7 @@ export function buildTask(
   }
   // Which of the provider's models to run, when it offers several (Gemini:
   // "flash", "pro" or "argon"). Absent means its default.
-  const variant = body.variant;
+  const variant = currentVariant(providerName, body.variant);
   if (variant !== undefined && !isVariantOf(providerName, variant)) {
     const offered = PROVIDER_VARIANTS[providerName]?.map((entry) => entry.key).join(", ");
     return {

@@ -341,12 +341,18 @@ export function UploadForm({
   // the highest floor among them rules, and it is shown here instead of
   // letting the user pick a level that is silently raised: ChatGPT floors at
   // "high".
+  // A fixed-effort solver (K3) runs independently. It must not raise the
+  // thinking level of the other selected solvers, especially in Expert.
+  const independent = (key: ProviderKey) =>
+    selectedProviders.length > 1 && Boolean(modelStatus(providerStatus?.[key], variants[key])?.forcedEffort);
   const providerFloor = (key: ProviderKey) => {
+    if (independent(key)) return -1;
     const status = modelStatus(providerStatus?.[key], variants[key]);
     const floor = status?.forcedEffort ?? status?.minEffort;
     return floor ? EFFORT_KEYS.indexOf(floor as EffortKey) : -1;
   };
   const providerCeiling = (key: ProviderKey) => {
+    if (independent(key)) return EFFORT_KEYS.length;
     const status = modelStatus(providerStatus?.[key], variants[key]);
     const ceiling = status?.forcedEffort ?? status?.maxEffort;
     return ceiling ? EFFORT_KEYS.indexOf(ceiling as EffortKey) : EFFORT_KEYS.length;
@@ -367,8 +373,7 @@ export function UploadForm({
   const floorLabels = labelsFor((key) => providerFloor(key) === floorIndex);
   // Each pass model's level is kept inside its route's band, like the
   // judge's (run-actions.tsx): out-of-band levels are disabled, and a pick
-  // outside the band moves to its nearest edge (Kimi floors at "medium",
-  // ChatGPT at "high").
+  // outside the band moves to its nearest edge.
   const effortBand = (choice: ModelChoice) =>
     bandForStatus(modelStatus(providerStatus?.[choice.provider], choice.variant));
   const passRoles: Array<{
@@ -1397,13 +1402,19 @@ export function UploadForm({
                 );
               })}
             </div>
+            {selectedProviders.filter(independent).map((key) => (
+              <p key={key} className="mt-3 text-xs text-cs-accent">
+                {providerDisplayName(key, variants[key])} always uses {modelStatus(providerStatus?.[key], variants[key])?.forcedEffort} thinking.
+                The level above applies to the other solvers.
+              </p>
+            ))}
             {effortFloor && !bandIsEmpty ? (
               <p className="mt-3 text-xs text-cs-accent">
                 {floorLabels} runs at <strong>{effortFloor} or above</strong> on this route, so
                 lower levels are disabled for every solver in this run.
               </p>
             ) : null}
-            {effortCeiling && !bandIsEmpty ? (
+            {effortCeiling && effortCeiling !== "max" && !bandIsEmpty ? (
               <p className="mt-3 text-xs text-cs-accent">
                 {ceilingLabels} cannot finish above <strong>{effortCeiling}</strong> on this route
                 — it thinks past the time limit — so higher levels are disabled.
