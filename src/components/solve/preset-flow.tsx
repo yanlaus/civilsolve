@@ -95,7 +95,9 @@ export function PresetFlow({
   return (
     <ol className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:gap-x-3" aria-label="What this run does">
       <Stage icon={BookOpen} label="Read" chinese="讀題" off={!readers}>
-        {readers ? (
+        {readers?.[0].provider === "astra" ? (
+          <span className="text-xs text-cs-ink-2">Text + diagram → reconcile · 3</span>
+        ) : readers ? (
           <>
             <Model choice={readers[0]} />
             <Model choice={readers[1]} />
@@ -124,7 +126,9 @@ export function PresetFlow({
       <Step />
       {/* Without a judge set, the cross-check is still there - on a tap. */}
       <Stage icon={Scale} label="Check" chinese="核對" off={!judge && !tapJudge} offLabel="When you tap it · 撳先做">
-        {judge ? (
+        {tapJudge?.provider === "astra" ? (
+          <span className="text-xs text-cs-ink-2">Blind exam → verdict · {judge ? "2" : "optional +2"}</span>
+        ) : judge ? (
           <Model choice={judge} />
         ) : tapJudge ? (
           <>

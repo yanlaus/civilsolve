@@ -177,8 +177,10 @@ export function useInterpret() {
 
       const nameOf = (choice: ModelChoice) => providerDisplayName(choice.provider, choice.variant);
       contextRef.current = { config, images, notes, readings: null };
-      const labelA = nameOf(config.interpreterA);
-      const labelB = nameOf(config.interpreterB);
+      const flagship = config.interpreterA.provider === "astra" && config.interpreterB.provider === "astra"
+        && config.verifier.provider === "astra";
+      const labelA = flagship ? "Astra · Literal reading" : nameOf(config.interpreterA);
+      const labelB = flagship ? "Astra · Engineering reading" : nameOf(config.interpreterB);
       const labelV = nameOf(config.verifier);
 
       // One step at a time in the progress box: what the step does, and a
@@ -234,7 +236,7 @@ export function useInterpret() {
       // review, which only makes sense in the page that ran it.
       const call = (choice: ModelChoice, body: InterpretRequestBody) => {
         const { provider, variant } = choice;
-        const label = nameOf(choice);
+        const label = body.role === "literal" ? labelA : body.role === "engineering" ? labelB : nameOf(choice);
         // "Kimi (via OpenCode Go) hit a temporary issue..." under "Kimi:"
         // reads better without the name twice.
         const plain = providerPrefix(provider);
@@ -273,8 +275,8 @@ export function useInterpret() {
       beginStep("Reading the question", 1, [labelA, labelB], true);
       const readerBody: InterpretRequestBody = { mode: "interpret", images, notes };
       const [settledA, settledB] = await Promise.allSettled([
-        call(config.interpreterA, { ...readerBody, effort: config.effortA }),
-        call(config.interpreterB, { ...readerBody, effort: config.effortB }),
+        call(config.interpreterA, { ...readerBody, effort: config.effortA, role: flagship ? "literal" : undefined }),
+        call(config.interpreterB, { ...readerBody, effort: config.effortB, role: flagship ? "engineering" : undefined }),
       ]);
       if (abort.signal.aborted) return;
 

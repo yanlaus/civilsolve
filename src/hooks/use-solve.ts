@@ -64,6 +64,7 @@ import {
 } from "../../shared/stream-protocol";
 import { isStudyKind, STUDY_KINDS, type StudyKind, type StudyResult } from "../../shared/study";
 import { trackProgress, type Progress, type ProgressTracker } from "@/lib/progress";
+import { examinerRequest, isFlagship } from "@/lib/flagship";
 import { clearRun, loadRun, saveRun, type SavedRun } from "@/lib/run-store";
 import {
   cancelJob,
@@ -323,6 +324,8 @@ type RunContext = {
   run: SavedRun;
   signal: AbortSignal;
   solutions: Map<ProviderKey, ProviderArtifact>;
+  /** The independent exam starts beside the primary solve. Only the judge waits. */
+  primaryReady?: Promise<void>;
 };
 
 export function useSolve() {
@@ -423,7 +426,10 @@ export function useSolve() {
   const persist = useCallback(() => {
     const run = runRef.current;
     if (!run) return;
-    saveRun(run);
+    // A reload during re-generation must not attach the verdict for the
+    // previous solution to the in-flight replacement.
+    const graded = run.flagship && doneJobsRef.current.get("astra");
+    saveRun(graded && graded !== run.solveJobs.astra ? { ...run, judge: null } : run);
     const body = bodyRef.current;
     if (body && bodySavedRef.current !== run.savedAt) {
       bodySavedRef.current = run.savedAt;
@@ -584,6 +590,12 @@ export function useSolve() {
       const live = () => !own.signal.aborted && !handle.stopped;
       // A re-generation that fails leaves the version it started from.
       const previous = refinement ? { ...refinement.previous, notice: undefined } : null;
+      const restorePreviousJob = () => {
+        const id = run.flagship && doneJobsRef.current.get(provider);
+        if (!id || signal.aborted) return;
+        run.solveJobs[provider] = id;
+        persist();
+      };
       const show = (next: ProviderRun) => {
         if (next.status === "done") doneRef.current.set(provider, next);
         setRuns((current) => ({ ...current, [provider]: next }));
@@ -591,6 +603,7 @@ export function useSolve() {
       const update = (_provider: ProviderKey, next: ProviderRun) => {
         if (!live()) return;
         if (next.status === "error" && previous) {
+          restorePreviousJob();
           show({
             ...previous,
             notice: next.stopped
@@ -607,6 +620,15 @@ export function useSolve() {
             [provider]: (versionsRef.current[provider] ?? 0) + 1,
           };
           setSolutionVersions(versionsRef.current);
+          if (refinement && run.flagship) {
+            // A new solution must not inherit the earlier verification on reload.
+            run.judge = null;
+            judgeDoneRef.current = null;
+            judgeDoneJobRef.current = null;
+            setJudgeRun({ status: "idle" });
+            setJudgeProgress(null);
+            persist();
+          }
           show(refinement ? { ...next, revisedWith: refinement.revision.instructions } : next);
           return;
         }
@@ -646,7 +668,8 @@ export function useSolve() {
         abort: own,
         tracker,
         onStop: previous
-          ? () =>
+          ? () => {
+              restorePreviousJob();
               setRuns((current) =>
                 isRunActive(current[provider])
                   ? {
@@ -657,7 +680,8 @@ export function useSolve() {
                       },
                     }
                   : current,
-              )
+              );
+            }
           : undefined,
       };
       tasksRef.current.set(provider, task);
@@ -735,6 +759,7 @@ export function useSolve() {
           const failure = update.status === "error" && !update.stopped ? update.message : "";
           const fallback =
             failure &&
+            !context.run.flagship &&
             !refinement &&
             saved &&
             !saved.fallbackFrom &&
@@ -906,9 +931,14 @@ export function useSolve() {
       setSentHere(Boolean(body));
       void (async () => {
         // A copy: a solver added while these run is started on its own.
-        await runPool([...run.providers], SOLVE_CONCURRENCY, (provider) =>
+        const primaryReady = runPool([...run.providers], SOLVE_CONCURRENCY, (provider) =>
           solveOne(context, provider, body),
         );
+        if (run.flagship && run.judge && !wave.judgeTaken) {
+          wave.judgeTaken = true;
+          void judgeOne({ ...context, primaryReady }, body);
+        }
+        await primaryReady;
         if (waveRef.current === wave) waveRef.current = null;
         // The judge the run started with, unless one was run meanwhile.
         if (!run.judge || signal.aborted || wave.judgeTaken) return;
@@ -942,6 +972,7 @@ export function useSolve() {
         {
           savedAt: Date.now(),
           providers,
+          ...(isFlagship(providers) ? { flagship: true } : {}),
           solveJobs: {},
           judge: judge
             ? { provider: judge.provider, variant: judge.variant, ...(judge.effort ? { effort: judge.effort } : {}) }
@@ -1021,7 +1052,7 @@ export function useSolve() {
     (provider: ProviderKey, variant?: ModelVariant) => {
       const run = runRef.current;
       const body = bodyRef.current;
-      if (!run || !body) return;
+      if (!run || !body || provider === "opus" || (run.flagship && provider !== "astra")) return;
       setSentHere(true);
       const signal = currentSignal();
       if (!run.providers.includes(provider)) {
@@ -1086,7 +1117,10 @@ export function useSolve() {
       const wanted = instructions.trim();
       if (!run || !body || !previous || !run.judge || !wanted) return;
       const signal = currentSignal();
-      run.judge = { provider: run.judge.provider, variant: run.judge.variant, effort: run.judge.effort };
+      run.judge = {
+        provider: run.judge.provider, variant: run.judge.variant, effort: run.judge.effort,
+        ...(run.flagship ? { examinerJobId: run.judge.examinerJobId } : {}),
+      };
       persist();
       setJudgeRun({ status: "waiting", judge: previous.judge, message: "Sending your instructions..." });
       void judgeOne({ run, signal, solutions: solutionsRef.current }, body, previous.solvers, {
@@ -1112,6 +1146,8 @@ export function useSolve() {
       const run = runRef.current;
       const body = bodyRef.current;
       if (!run || !body) return;
+      if (run.flagship && (judge.provider !== "astra" || !solutionsRef.current.has("astra") ||
+          isJudgeActive(judgeRunRef.current))) return;
       const signal = currentSignal();
       if (waveRef.current) waveRef.current.judgeTaken = true;
       run.judge = { provider: judge.provider, variant: judge.variant, effort };
@@ -1434,6 +1470,7 @@ type JudgeParams = RunContext & {
  */
 async function runJudge({
   run,
+  primaryReady,
   body,
   solutions,
   signal,
@@ -1455,9 +1492,9 @@ async function runJudge({
   const handle = jobHandle(saved.jobId ?? null);
   // Its own controller, so its Stop leaves the solvers alone.
   const own = childController(signal);
-  const live = () => !own.signal.aborted && !handle.stopped;
+  const live = () => !own.signal.aborted && !handle.stopped && (!run.flagship || run.judge === saved);
   // Recorded when the check is sent; a re-attached one (after a reload) has none.
-  const sentVersions = handle.id ? undefined : versions();
+  let sentVersions = handle.id ? undefined : versions();
   const setJudgeRun = (next: JudgeRun) => {
     if (!live()) return;
     if (next.status === "error" && previous) {
@@ -1485,6 +1522,51 @@ async function runJudge({
   let skipped: ProviderKey[];
   let judgeBody: JudgeRequestBody | null = null;
 
+  // A fresh TaskJob, separate handle, no provider slot. On reload reattach to
+  // an exam already sent, but never start a paid stage from a restored run.
+  let exam: ProviderArtifact | undefined;
+  if (run.flagship && !handle.id && (body || saved.examinerJobId)) {
+    const blind = jobHandle(saved.examinerJobId ?? null);
+    const tracker = trackProgress((next) => {
+      if (live() && !blind.stopped) setJudgeProgress(next);
+    });
+    const report = (message: string) => {
+      if (!blind.stopped) setJudgeRun({ status: "waiting", judge, message: "Blind exam · " + message });
+    };
+    handles.push(blind);
+    register({ handle: blind, abort: own, tracker });
+    const input = body && !blind.id ? examinerRequest(body) : null;
+    report("Recalculating from the original question…");
+    try {
+      await withResume(
+        () => streamProvider("astra", input, own.signal, (_, result) => {
+          if (result.status === "done") exam = result.solution;
+          if (result.status === "waiting") report(result.message);
+          if (result.status === "streaming") report("Writing the independent calculation…");
+          if (result.status === "error" && !blind.stopped) {
+            setJudgeRun({ ...result, judge, message: "Not checked · " + result.message });
+          }
+        }, blind, (id) => {
+          if (!live() || blind.stopped) return;
+          saved.examinerJobId = id;
+          persist();
+        }, tracker),
+        blind, own.signal, report,
+      );
+      if (!exam || !live() || blind.stopped) return;
+      if (primaryReady && !solutions.has("astra")) report("Calculation complete. Waiting for the main solution…");
+      await primaryReady;
+      if (!live() || blind.stopped) return;
+      sentVersions = versions();
+    } catch (error) {
+      if (!live() || blind.stopped) return;
+      tracker.end();
+      setJudgeRun({ status: "error", judge, message: "Not checked · " +
+        (error instanceof Error ? error.message : "Independent calculation failed.") });
+      return;
+    }
+  }
+
   if (handle.id) {
     solvers = saved.solvers ?? [];
     skipped = saved.skipped ?? [];
@@ -1503,7 +1585,11 @@ async function runJudge({
       .filter((provider) => solutions.has(provider))
       .slice(0, MAX_JUDGED_SOLUTIONS);
     skipped = run.providers.filter((provider) => !solutions.has(provider));
-    if (solvers.length < 2) {
+    if (run.flagship && (!exam || solvers.length !== 1 || solvers[0] !== "astra" || judge !== "astra")) {
+      setJudgeRun({ status: "error", judge, message: "Not checked · Both the solution and independent calculation are required." });
+      return;
+    }
+    if (!run.flagship && solvers.length < 2) {
       setJudgeRun({
         status: "error",
         judge,
@@ -1512,7 +1598,18 @@ async function runJudge({
       return;
     }
 
+    const candidates = solvers.map((provider) =>
+      artifactToText(solutions.get(provider) as ProviderArtifact, exam ? Infinity : MAX_SOLUTION_TEXT),
+    );
+    if (exam) {
+      candidates.push(artifactToText(exam));
+      if (candidates.some((text) => text.length > MAX_SOLUTION_TEXT)) {
+        setJudgeRun({ status: "error", judge, message: "Not checked · The full calculations exceed the check size limit." });
+        return;
+      }
+    }
     judgeBody = {
+      ...(exam ? { independent: true, referenceImages: body.referenceImages, referenceText: body.referenceText } : {}),
       images: body.images,
       notes: body.notes,
       ...(body.interpretation ? { interpretation: body.interpretation } : {}),
@@ -1521,9 +1618,7 @@ async function runJudge({
       ...(saved.variant ? { variant: saved.variant } : {}),
       ...(saved.effort ? { effort: saved.effort } : {}),
       ...(revision ? { revision } : {}),
-      solutions: solvers.map((provider) =>
-        artifactToText(solutions.get(provider) as ProviderArtifact, MAX_SOLUTION_TEXT),
-      ),
+      solutions: candidates,
     };
     if (estimateBodyBytes(judgeBody) > MAX_BODY_BYTES) {
       setJudgeRun({
@@ -1536,7 +1631,7 @@ async function runJudge({
     saved.solvers = solvers;
     saved.skipped = skipped;
     persist();
-    setJudgeRun({ status: "waiting", judge, message: `Submitting ${solvers.length} solutions...` });
+    setJudgeRun({ status: "waiting", judge, message: exam ? "Checking both calculations…" : `Submitting ${solvers.length} solutions...` });
   }
 
   handles.push(handle);

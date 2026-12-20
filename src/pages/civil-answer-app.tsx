@@ -17,6 +17,7 @@ import { useInterpret } from "@/hooks/use-interpret";
 import { isJudgeActive, isRunActive, isStudyActive, useSolve } from "@/hooks/use-solve";
 import { useWakeLock } from "@/hooks/use-wake-lock";
 import { filesToImageDataUrls } from "@/lib/attachments";
+import { isFlagship, readingEdits } from "@/lib/flagship";
 import { outcomeSubject, settleSubject, type SubjectOutcome } from "@/lib/classify";
 import { buildJourney, scrollToStep, scrollToStepWhenReady, STEP_IDS, type JourneyStep } from "@/lib/journey";
 import { useNow } from "@/lib/progress";
@@ -30,6 +31,7 @@ import {
   type ProviderKey,
 } from "../../shared/providers";
 import { DEFAULT_VISUAL_PROVIDER, VISUAL_PROVIDERS } from "../../shared/visual";
+import { isSubjectKey } from "../../shared/subjects";
 import {
   estimateBodyBytes,
   formatBytes,
@@ -72,7 +74,7 @@ type PendingSolve = {
   /** The reconciler, which also re-generates the reading when asked. */
   verifierLabel: string;
   /** The question's subject, settled while the question is read (lib/classify.ts). */
-  subject: Promise<SubjectOutcome>;
+  subject: Promise<SubjectOutcome> | null;
 };
 
 /** The body with the run's course subject, when it has one. */
@@ -406,6 +408,26 @@ export default function CivilAnswerAppPage() {
         );
       }
 
+      // Flagship never sends the pages to a classifier. Auto is part of
+      // reconciliation. Quick uses an explicit course or Other in one call.
+      if (isFlagship(providers)) {
+        const picked = subject === "auto" ? null : { status: "picked" as const, subject };
+        setSubjectOutcome(picked);
+        if (verify) {
+          setPendingSolve({
+            providers, body, variants, autoCheck, crossCheckJudge,
+            verifierLabel: providerDisplayName("astra"),
+            subject: picked ? Promise.resolve(picked) : null,
+          });
+          setPrepStatus("");
+          await startInterpret(verify, images, notes);
+        } else {
+          start(providers, picked ? withSubject(body, picked) : body, null, variants, undefined, crossCheckJudge);
+          scrollToStepWhenReady(STEP_IDS.answers);
+        }
+        return;
+      }
+
       // The subject: the student's pick, or DeepSeek's from the pages - in
       // parallel with the reading check when there is one, so it costs no
       // time there; a Quick run waits for it (at most CLASSIFY_WAIT_MS).
@@ -455,6 +477,12 @@ export default function CivilAnswerAppPage() {
   async function confirmInterpretation(confirmedText: string) {
     if (!pendingSolve || pipeline.status !== "review") return;
     const { providers, body, variants, autoCheck, crossCheckJudge, subject } = pendingSolve;
+    const detected = pipeline.interpretation.subject;
+    // The examiner sees only lines the student changed, never the model's
+    // unedited reading or the primary calculation.
+    const corrections = isFlagship(providers)
+      ? readingEdits(pipeline.text, confirmedText, pipeline.revisedWith)
+      : "";
     // Kept above the solutions: the Chinese and who read it go with the run.
     const extras = {
       chinese: pipeline.interpretation.traditional_chinese?.trim() || undefined,
@@ -466,12 +494,15 @@ export default function CivilAnswerAppPage() {
     // Nearly always settled by now: the reading took longer.
     const waiting = subjectStop.current;
     if (waiting) setPrepStatus("Getting ready to solve · 準備解題...");
-    const outcome = await subject;
+    const outcome: SubjectOutcome = subject ? await subject
+      : isSubjectKey(detected) ? { status: "reading", subject: detected }
+      : { status: "unknown", message: "Astra could not identify the course. Solving without a guide." };
+    if (!subject) setSubjectOutcome(outcome);
     setPrepStatus("");
     if (waiting?.signal.aborted) return;
     start(
       providers,
-      withSubject({ ...body, interpretation: confirmedText }, outcome),
+      withSubject({ ...body, interpretation: confirmedText, ...(corrections ? { corrections } : {}) }, outcome),
       judgeOf(autoCheck),
       variants,
       extras,
@@ -624,6 +655,7 @@ export default function CivilAnswerAppPage() {
             key={pipeline.version}
             images={pendingSolve?.body.images ?? []}
             interpretation={pipeline.interpretation}
+            flagship={isFlagship(pendingSolve?.providers ?? [])}
             initialText={pipeline.text}
             note={pipeline.note}
             reviser={

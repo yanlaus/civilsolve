@@ -161,6 +161,7 @@ function ReadingConclusion({
 }
 
 export function InterpretationReview({
+  flagship,
   images = [],
   interpretation,
   initialText,
@@ -191,6 +192,7 @@ export function InterpretationReview({
   revisedWith?: string;
   onRevise: (currentText: string, instructions: string) => void;
   onStopRevise: () => void;
+  flagship?: boolean;
   onConfirm: (confirmedText: string) => void;
   onCancel: () => void;
 }) {
@@ -214,7 +216,9 @@ export function InterpretationReview({
         <ReadingConclusion interpretation={interpretation} revised={Boolean(revisedWith)} />
       ) : null}
       <p className="mb-3 text-sm text-cs-ink-3">
-        {note
+        {flagship && !note
+          ? "Astra reconciled its separate literal and engineering readings. Check the givens and diagram before confirming. The independent examiner sees your edits, without the original reading."
+          : note
           ? "Check the reading below — especially the diagram geometry, supports, and loads — fix anything that is wrong, then confirm to start solving."
           : "Two models read the question independently and a third reconciled them. Check the reading below — especially the diagram geometry, supports, and loads — fix anything that is wrong, then confirm to start solving."}
       </p>
@@ -350,7 +354,7 @@ export function InterpretationReview({
             hint={`Sends the question images, your notes, the reading above (with your edits)${
               note ? "" : " and both readers' readings"
             } and your instructions back to ${reviser}, which writes a new reading, Chinese included. Or edit the English yourself.`}
-            buttonLabel="Re-generate reading"
+            buttonLabel={flagship ? "Re-generate reading (+1)" : "Re-generate reading"}
             disabledReason={text.trim() ? undefined : "The reading is empty - write it in Edit first."}
             onSubmit={(instructions) => onRevise(text, instructions)}
           />

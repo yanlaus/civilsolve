@@ -8,7 +8,7 @@ import { build } from "esbuild";
 const out = resolve(".wrangler/tests/model-variants.mjs");
 await mkdir(resolve(".wrangler/tests"), { recursive: true });
 await build({
-  stdin: { contents: 'export * from "./shared/providers"; export * from "./worker/channels"; export * from "./worker/tasks"; export * from "./src/lib/presets"; export * from "./src/lib/effort-band"; export * from "./worker/run"; export * from "./src/lib/run-store"; export * from "./src/lib/model-choices";', resolveDir: process.cwd() },
+  stdin: { contents: 'export * from "./shared/providers"; export * from "./worker/channels"; export * from "./worker/tasks"; export * from "./src/lib/presets"; export * from "./src/lib/effort-band"; export * from "./worker/run"; export * from "./src/lib/run-store"; export * from "./src/lib/model-choices"; export * from "./src/lib/flagship"; export * from "./src/lib/sse";', resolveDir: process.cwd() },
   outfile: out, bundle: true, platform: "node", format: "esm",
 });
 const app = await import(pathToFileURL(out));
@@ -29,6 +29,42 @@ test("Muse replaces standalone Haiku in both presets and remains an alarm solver
   const task = app.buildTask("solve", "muse", body, env);
   assert.ok(task.params);
   assert.equal(app.resolveRoute(task.params.provider, env, task.params.routeOverride).startInAlarm, true);
+});
+
+test("Smart and Expert add Astra as a fourth solver by default, never as a reader or judge", () => {
+  for (const mode of ["quick", "careful"]) {
+    for (const tier of ["smart", "expert"]) {
+      const preset = app.PRESETS[mode][tier];
+      const base = [...preset.providers];
+      const selected = app.solverSelection(mode, tier, preset.providers);
+      assert.ok(selected.offered && selected.checked);
+      assert.deepEqual(selected.providers, [...base, "astra"]);
+      assert.equal(selected.providers.length, 4);
+      assert.equal(app.isFlagship(selected.providers), false);
+      assert.deepEqual(app.solverSelection(mode, tier, base, false).providers, base);
+      const unavailable = app.solverSelection(mode, tier, base, true, false);
+      assert.ok(unavailable.offered && !unavailable.available && !unavailable.checked);
+      assert.deepEqual(unavailable.providers, base);
+      assert.deepEqual(app.solverSelection(mode, tier, []).providers, []);
+      const picks = {
+        providers: selected.providers,
+        readers: preset.readers ?? app.DEFAULT_INTERPRETERS,
+        reconciler: preset.reconciler ?? app.DEFAULT_VERIFIER,
+        judge: preset.judge ?? app.DEFAULT_JUDGE,
+      };
+      assert.ok([...picks.readers, picks.reconciler, picks.judge].every(choice => choice.provider !== "astra"));
+      assert.deepEqual(app.customPicks(picks).providers, base);
+      assert.deepEqual(preset.providers, base);
+      assert.equal(preset.autoCheck, mode === "careful");
+    }
+    for (const tier of ["china", "flagship"]) {
+      const { providers } = app.PRESETS[mode][tier];
+      const selected = app.solverSelection(mode, tier, providers);
+      assert.equal(selected.offered, false);
+      assert.deepEqual(selected.providers, providers);
+    }
+    assert.equal(app.solverSelection("custom", "smart", app.DEFAULT_SOLVERS).offered, false);
+  }
 });
 
 test("Muse uses Ember for image solves and preserves the names of older runs", () => {
@@ -270,7 +306,9 @@ test("all eligible roles and revisions resolve the upgraded routes with native i
     ["kimi", "k3", "kimi-k3", "opencode"],
   ]) {
     for (const [kind, fields] of cases) {
-      const built = app.buildTask(kind, provider, { ...body, variant, ...fields }, config);
+      const request = { ...body, variant, ...fields };
+      if (provider === "astra" && kind === "judge") request.independent = true;
+      const built = app.buildTask(kind, provider, request, config);
       if (provider === "astra" && !["solve", "interpret", "judge"].includes(kind)) {
         assert.equal(built.status, 400);
         continue;
@@ -454,17 +492,17 @@ test("real runner sends native vision through Go and Poe Messages and filters th
   } finally { globalThis.fetch = originalFetch; }
 });
 
-test("Flagship tier: GPT-6.3 Astra and Claude Opus 5.5 solve, Astra reconciles, Opus 5.5 judges", () => {
+test("Flagship tier: Astra is the only reader, solver and judge", () => {
   for (const mode of ["quick", "careful"]) {
-    assert.deepEqual(app.PRESETS[mode].flagship.providers, ["astra", "opus"]);
+    assert.deepEqual(app.PRESETS[mode].flagship.providers, ["astra"]);
     assert.equal(app.PRESETS[mode].flagship.effort, "high");
-    assert.equal(app.choiceKey(app.PRESETS[mode].flagship.judge), "opus");
+    assert.equal(app.choiceKey(app.PRESETS[mode].flagship.judge), "astra");
   }
   assert.equal(app.PRESETS.careful.flagship.verify, true);
   assert.equal(app.PRESETS.careful.flagship.autoCheck, true);
   assert.equal(app.PRESETS.quick.flagship.verify, false);
   assert.equal(app.PRESETS.quick.flagship.autoCheck, false);
-  assert.deepEqual(app.PRESETS.careful.flagship.readers.map(app.choiceKey), ["astra", "opus"]);
+  assert.deepEqual(app.PRESETS.careful.flagship.readers.map(app.choiceKey), ["astra", "astra"]);
   assert.equal(app.choiceKey(app.PRESETS.careful.flagship.reconciler), "astra");
   assert.deepEqual(app.TIERS.map(t => t.key), ["smart", "expert", "china", "flagship"]);
   // Flagship only, never in Custom (the owner's call, 14 November 2026): no
@@ -478,11 +516,10 @@ test("Flagship tier: GPT-6.3 Astra and Claude Opus 5.5 solve, Astra reconciles, 
   assert.equal(app.resolveRoute("claude", env, app.variantOverride("claude", "opus", env)).model, "claude-opus-4.8");
   assert.equal(app.providerDisplayName("astra"), "GPT-6.3 Astra");
   assert.equal(app.providerDisplayName("opus"), "Claude Opus 5.5");
-  // The judge sees Astra as Solution A.
-  assert.ok(app.PROVIDER_KEYS.indexOf("astra") < app.PROVIDER_KEYS.indexOf("opus"));
+  assert.equal(app.isSolverKey("opus"), false);
 });
 
-test("Flagship routes: the vendors' own APIs, started in the alarm in North America", () => {
+test("Flagship pins Astra even with stale overrides, Opus 5.5 is history only", () => {
   const config = { ...env, OPENAI_API_KEY: "fake-openai-key", ANTHROPIC_API_KEY: "fake-anthropic-key" };
   const astra = app.resolveRoute("astra", config);
   assert.equal(astra.channel, "openai");
@@ -491,14 +528,11 @@ test("Flagship routes: the vendors' own APIs, started in the alarm in North Amer
   assert.equal(astra.model, "gpt-6.3-astra");
   assert.equal(astra.apiKey, "fake-openai-key");
   assert.equal(astra.label, "GPT-6.3 Astra (via OpenAI API)");
-  const opus = app.resolveRoute("opus", config);
-  assert.equal(opus.channel, "anthropic");
-  assert.equal(opus.dialect, "messages");
-  assert.equal(opus.endpoint, "https://api.anthropic.com/v1/messages");
-  assert.equal(opus.model, "claude-opus-5-5");
-  assert.equal(opus.apiKey, "fake-anthropic-key");
-  assert.equal(opus.label, "Claude Opus 5.5 (via Anthropic API)");
-  for (const resolved of [astra, opus]) {
+  assert.equal(app.resolveRoute("opus", config).configured, false);
+  const pinned = app.resolveRoute("astra", { ...config, OPENAI_ASTRA_MODEL: "wrong,gpt-6-astra", ASTRA_CHANNEL: "poe" });
+  assert.equal(pinned.model, "gpt-6.3-astra");
+  assert.deepEqual(pinned.fallbackModels, []);
+  for (const resolved of [astra, pinned]) {
     assert.equal(resolved.region, "wnam");
     assert.equal(resolved.startInAlarm, true);
     assert.equal(resolved.timeoutMs, 20 * 60000);
@@ -507,17 +541,17 @@ test("Flagship routes: the vendors' own APIs, started in the alarm in North Amer
     assert.equal(app.supportsEffort(resolved, "none"), false);
   }
   // Without its key a Flagship model is unavailable, and nothing else moves.
-  const missing = app.resolveRoute("opus", env);
+  const missing = app.resolveRoute("astra", env);
   assert.equal(missing.configured, false);
-  assert.match(missing.problem, /ANTHROPIC_API_KEY/);
+  assert.match(missing.problem, /OPENAI_API_KEY/);
   assert.equal(app.routeStatus("astra", env).configured, false);
 });
 
-test("real runner sends Astra through OpenAI's Responses API and Opus 5.5 through Anthropic's Messages API", async () => {
+test("real runner sends Astra through OpenAI's Responses API", async () => {
   const config = { ...env, OPENAI_API_KEY: "fake-openai-key", ANTHROPIC_API_KEY: "fake-anthropic-key" };
   const originalFetch = globalThis.fetch;
   try {
-    for (const [provider, effort, sentEffort] of [["astra", "high", "high"], ["astra", "max", "xhigh"], ["opus", "high", "high"], ["opus", "max", "xhigh"]]) {
+    for (const [provider, effort, sentEffort] of [["astra", "high", "high"], ["astra", "max", "xhigh"]]) {
       let calls = 0;
       globalThis.fetch = async (url, init) => {
         calls++;
@@ -525,20 +559,11 @@ test("real runner sends Astra through OpenAI's Responses API and Opus 5.5 throug
         const headers = init.headers;
         assert.match(JSON.stringify(sent), /aW1hZ2U=/);
         assert.equal(headers["x-opencode-session"], undefined);
-        if (provider === "astra") {
-          assert.equal(url, "https://api.openai.com/v1/responses");
-          assert.equal(headers.Authorization, "Bearer fake-openai-key");
-          assert.equal(sent.model, "gpt-6.3-astra");
-          assert.equal(sent.reasoning.effort, sentEffort);
-          return Response.json({ output_text: JSON.stringify({ title: "Q1", interpreted_problem: "A beam.", assumptions: "None.", step_by_step: "**Step 1 - Reactions**", final_answer: "R_A = 50 kN", latex_body: "", diagrams: [] }) });
-        }
-        assert.equal(url, "https://api.anthropic.com/v1/messages");
-        assert.equal(headers["x-api-key"], "fake-anthropic-key");
-        assert.equal(sent.model, "claude-opus-5-5");
-        assert.deepEqual(sent.thinking, { type: "adaptive" });
-        assert.equal(sent.output_config.effort, sentEffort);
-        assert.equal(sent.messages[0].content[0].type, "image");
-        return Response.json({ content: [{ type: "text", text: JSON.stringify({ title: "Q1", interpreted_problem: "A beam.", assumptions: "None.", step_by_step: "**Step 1 - Reactions**", final_answer: "R_A = 50 kN", latex_body: "", diagrams: [] }) }], stop_reason: "end_turn" });
+        assert.equal(url, "https://api.openai.com/v1/responses");
+        assert.equal(headers.Authorization, "Bearer fake-openai-key");
+        assert.equal(sent.model, "gpt-6.3-astra");
+        assert.equal(sent.reasoning.effort, sentEffort);
+        return Response.json({ output_text: JSON.stringify({ title: "Q1", interpreted_problem: "A beam.", assumptions: "None.", step_by_step: "**Step 1 - Reactions**", final_answer: "R_A = 50 kN", latex_body: "", diagrams: [] }) });
       };
       const built = app.buildTask("solve", provider, { ...body, effort }, config);
       assert.ok(built.params, built.error);
@@ -570,15 +595,103 @@ test("the official APIs are called exactly as OpenCode Go is: same body, same he
   };
   // GPT-6.3 Astra as ChatGPT (Luna) on OpenCode Go: the Responses API.
   pair(app.resolveRoute("astra", config), app.resolveRoute("chatgpt", config));
-  // Claude Opus 5.5 as Claude Haiku on OpenCode Go: the Messages API.
-  pair(app.resolveRoute("opus", config), route("haiku", config));
-  // And dispatched as ChatGPT and Muse on OpenCode Go are: in the alarm, in North America.
-  for (const key of ["astra", "opus"]) {
+  for (const key of ["astra"]) {
     const official = app.resolveRoute(key, config), chatgpt = app.resolveRoute("chatgpt", config);
     for (const field of ["region", "startInAlarm", "timeoutMs", "streaming", "structured", "startSchema"]) {
       assert.equal(official[field], chatgpt[field], `${key}: ${field}`);
     }
   }
+});
+
+test("Flagship uses independent reader roles, selects a subject in the third call and keeps the examiner blind", () => {
+  const config = { OPENAI_API_KEY: "test-only" };
+  const pages = { images: [image], notes: "Original notes" };
+  const readers = ["literal", "engineering"].map((role) =>
+    app.buildTask("interpret", "astra", { ...pages, mode: "interpret", role }, config).params.task);
+  assert.match(readers[0].instructions, /Literal reading/);
+  assert.match(readers[1].instructions, /Engineering reading/);
+  assert.notEqual(readers[0].session, readers[1].session);
+  const reading = app.buildTask("interpret", "astra", {
+    ...pages, mode: "verify", interpretations: ["First", "Second"],
+  }, config).params;
+  assert.ok(reading.task.schema.required.includes("subject"));
+  const result = reading.finalize(JSON.stringify({
+    interpreted_problem: "B.8", required: "Forces", given: "Diameters", subject: "other",
+  }), { lastAttempt: true });
+  assert.equal(result.interpretation.subject, "other");
+
+  const corrections = app.readingEdits("MODEL-READING\n30 from horizontal", "MODEL-READING\n30 from vertical");
+  assert.equal(corrections, "30 from vertical");
+  const input = app.examinerRequest({
+    ...pages, effort: "high", referenceImages: [image], referenceText: "Lecture reference",
+    interpretation: "MODEL-READING", subject: "other", corrections,
+    revision: { previous: "SOLUTION", instructions: "Regenerate" },
+  });
+  assert.equal(input.role, "examiner");
+  assert.equal(input.subject, "other");
+  assert.doesNotMatch(JSON.stringify(input), /MODEL-READING|SOLUTION|Regenerate/);
+  const task = app.buildTask("solve", "astra", input, config).params.task;
+  assert.match(task.instructions, /independent examiner/);
+  assert.match(task.prompt({ effort: "high" }), /30 from vertical/);
+  assert.match(task.prompt({ effort: "high" }), /Lecture reference/);
+  assert.deepEqual(task.referenceImages, [image]);
+  for (const key of ["interpretation", "revision", "solutions"]) {
+    assert.equal(app.buildTask("solve", "astra", { ...input, [key]: "prior work" }, config).status, 400);
+  }
+  assert.ok(app.isFlagship(["astra"]));
+  for (const key of app.PROVIDER_KEYS.filter(key => key !== "astra")) {
+    assert.equal(app.isFlagship([key]), false);
+    assert.equal(app.isFlagship(["astra", key]), false);
+    assert.ok(app.buildTask("solve", key, input, env).error);
+    assert.ok(app.buildTask("judge", key, { ...body, independent: true }, env).error);
+  }
+});
+
+test("Astra audit requires both full calculations, evidence and explicit per-part status", () => {
+  const request = { ...body, independent: true, referenceImages: [image], referenceText: "Method in lecture" };
+  const buildJudge = (args) => app.buildTask("judge", "astra", args, env);
+  for (const solutions of [["A"], ["A","B","C"], ["A","B".repeat(24001)]]) {
+    assert.equal(buildJudge({ ...request, solutions }).status, 400);
+  }
+  assert.equal(buildJudge(body).status, 400);
+  const { task, finalize } = buildJudge(request).params;
+  assert.deepEqual(task.referenceImages, [image]);
+  assert.match(task.prompt({}), /Method in lecture/);
+  const grade = (checks) => finalize(JSON.stringify({
+    final_answer: "Forces", verified_solution: "Momentum balance", comparison: "Independent substitution",
+    traditional_chinese: "核對", confidence: "high", checks,
+  }), { lastAttempt: true }).judgement;
+  const check = { part: "x", status: "verified", evidence: "Residual 0 N" };
+  assert.deepEqual(grade([check]).correct, [0]);
+  for (const status of ["corrected", "unresolved", "not_checked"]) {
+    const verdict = grade([check, { ...check, part: "y", status }]);
+    assert.deepEqual(verdict.correct, []);
+    assert.equal(verdict.checks[1].status, status);
+  }
+  for (const invalid of [[], [{ ...check, evidence: "" }], [{ ...check, status: "maybe" }]]) {
+    assert.throws(() => grade(invalid), /incomplete/);
+  }
+});
+
+test("Flagship never spends an automatic retry on a failed call or lost job", async (t) => {
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    calls.push(init.method ?? "GET");
+    if (url.startsWith("/api/jobs/")) return new Response("", { status: 404 });
+    if (url.startsWith("/api/")) return new Response("", { headers: { "Content-Type": "text/event-stream" } });
+    return new Response("Unavailable", { status: 503 });
+  });
+  const { params } = app.buildTask("solve", "astra", body, { OPENAI_API_KEY: "fake-key" });
+  const result = await app.runTask({ event: async () => {}, heartbeat() {}, close: async () => {} }, params);
+  assert.equal(result.outcome, "error");
+  assert.equal(result.modelCalls, 1);
+  const handle = app.jobHandle();
+  const request = () => app.openTaskStream(handle, "/api/solve/astra", body, new AbortController().signal);
+  await request();
+  handle.id = "lost";
+  await assert.rejects(request);
+  await assert.rejects(request, /duplicate charges/);
+  assert.deepEqual(calls, ["POST", "POST", "GET"]);
 });
 
 test("OpenAI's country refusal is reported as a country restriction", async () => {
@@ -600,10 +713,14 @@ test("OpenAI's country refusal is reported as a country restriction", async () =
 test("the Flagship models read, solve and judge, and nothing else", () => {
   const config = { ...env, OPENAI_API_KEY: "fake-openai-key", ANTHROPIC_API_KEY: "fake-anthropic-key" };
   const request = { ...body, kind: "explain", solutions: ["A", "B"], answers: ["A", "B"] };
-  for (const provider of ["astra", "opus"]) {
+  for (const kind of app.TASK_KINDS) {
+    assert.equal(app.servesPurpose("opus", kind), false);
+    assert.equal(app.buildTask(kind, "opus", request, config).status, 410);
+  }
+  for (const provider of ["astra"]) {
     for (const kind of ["interpret", "solve", "judge"]) {
       assert.equal(app.servesPurpose(provider, kind), true);
-      const built = app.buildTask(kind, provider, request, config);
+      const built = app.buildTask(kind, provider, kind === "judge" ? { ...request, independent: true } : request, config);
       assert.ok(built.params, `${provider} ${kind}: ${built.error}`);
     }
     for (const kind of ["study", "ask", "align", "visualize"]) {
@@ -625,7 +742,7 @@ test("no list offers the Flagship models; a Flagship run's own judge is kept, ne
   for (const key of ["astra", "opus"]) {
     for (const purpose of ["interpret", "judge"]) assert.ok(!has(app.choicesWith(undefined, all, purpose), key), `${key} ${purpose}`);
     // A Flagship run's cross-check keeps its own judge in the list.
-    assert.ok(has(app.choicesWith({ provider: key }, all, "judge"), key), `${key} as the run's judge`);
+    assert.equal(has(app.choicesWith({ provider: key }, all, "judge"), key), key === "astra", `${key} as the run's judge`);
     for (const purpose of ["study", "ask"]) {
       assert.ok(!has(app.choicesWith(undefined, all, purpose), key), `${key} ${purpose}`);
       // Not even as the run's own pick - the solution's writer.

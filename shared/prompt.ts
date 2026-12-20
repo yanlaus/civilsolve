@@ -443,12 +443,12 @@ export function buildVerifyPrompt(
   userNotes: string,
   interpretationA: string,
   interpretationB: string,
-  options?: { enforceShape?: boolean },
+  options?: { enforceShape?: boolean; audit?: boolean },
 ) {
   const sections = [
     "Two independent readers interpreted the attached civil engineering assignment images. Your job is to produce ONE corrected, authoritative interpretation — do NOT solve the problem.",
     "Compare the two interpretations below against each other AND against the attached images:",
-    "- Where they agree, keep the shared reading.",
+    options?.audit ? "- Check shared claims too. Cite the diagram or printed source and report any unresolved ambiguity." : "- Where they agree, keep the shared reading.",
     "- Where they disagree, re-inspect the images yourself and adjudicate. Diagram geometry, support types, load magnitudes/positions, and units deserve the closest scrutiny.",
     "- If both interpretations missed or misread something visible in the images, correct it.",
     "The two interpretations are laid out under the page's labels (**Diagram:**, **Given:**, **Required:**); write each part in its own field, without those labels.",

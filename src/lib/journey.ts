@@ -167,7 +167,8 @@ export function buildJourney({
   };
 
   const steps = [upload, reading, answers, check, study];
-  return { steps, current: currentStep(steps, studyEndedAt > judgeEndedAt) };
+  const flagship = total === 1 && runs.astra.status !== "idle";
+  return { steps: flagship ? steps.slice(0, 4) : steps, current: currentStep(steps, studyEndedAt > judgeEndedAt) };
 }
 
 /**

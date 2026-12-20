@@ -58,10 +58,7 @@ export const PROVIDER_KEYS: ProviderKey[] = [
   // reader and judge lists (TIER_ONLY_PROVIDERS).
   "qwen",
   "glm",
-  // The Flagship tier's own (11 November 2026), on the vendors' official
-  // APIs: GPT-6.3 Astra on OpenAI's, Claude Opus 5.5 on Anthropic's. No solver
-  // card and not in the reader and judge lists: never in Custom
-  // (TIER_ONLY_PROVIDERS). Astra first, so the judge sees it as Solution A.
+  // Flagship, plus Astra as an optional Smart/Expert solver. Opus is historical.
   "astra",
   "opus",
 ];
@@ -92,7 +89,7 @@ export const LEGACY_PROVIDERS: ReadonlySet<ProviderKey> = new Set<ProviderKey>([
 /**
  * Providers only one tier runs: the China tier's (17 October 2026, the
  * owner's call) - Qwen3.7 Plus solves and GLM-5.3-Flash reads there - and
- * the Flagship tier's GPT-6.3 Astra and Claude Opus 5.5 (11 November 2026).
+ * GPT-6.3 Astra in Flagship or as a Smart/Expert solver. Keep retired Opus excluded too.
  * None has a solver card or a place in the reader and judge lists, and a
  * list a run's own pick is missing from adds it (choicesWith). Custom shows
  * a China model only while a China preset left it picked; it never offers
@@ -111,22 +108,14 @@ export const TIER_ONLY_PROVIDERS: ReadonlySet<ProviderKey> = new Set<ProviderKey
  */
 export type ModelPurpose = "interpret" | "solve" | "judge" | "study" | "ask" | "align" | "visualize" | "classify";
 
-/**
- * The Flagship tier's models read, solve and judge, and nothing else (13
- * November 2026, the owner's call): every extra would be another per-token
- * call on the vendors' own APIs. They run in the Flagship tier only
- * (TIER_ONLY_PROVIDERS; never in Custom), no list offers them for anything
- * else (choicesWith), the worker refuses them the rest (servesPurpose in
- * buildTask), and the study notes and the questions under a Flagship
- * solution start from another model.
- */
+/** Also exclude retired Opus from every picker, including restored runs. */
 export const FLAGSHIP_PROVIDERS: ReadonlySet<ProviderKey> = new Set<ProviderKey>(["astra", "opus"]);
 
 const FLAGSHIP_PURPOSES: ReadonlySet<ModelPurpose> = new Set<ModelPurpose>(["interpret", "solve", "judge"]);
 
 /** Whether a provider may be asked for this purpose. */
 export function servesPurpose(provider: ProviderKey, purpose: ModelPurpose) {
-  return !FLAGSHIP_PROVIDERS.has(provider) || FLAGSHIP_PURPOSES.has(purpose);
+  return provider !== "opus" && (!FLAGSHIP_PROVIDERS.has(provider) || FLAGSHIP_PURPOSES.has(purpose));
 }
 
 /** The solver cards, in picker order: every provider that is not review-only. */
@@ -135,7 +124,7 @@ export const SOLVER_KEYS: ProviderKey[] = PROVIDER_KEYS.filter(
 );
 
 export function isSolverKey(value: string): value is ProviderKey {
-  return isProviderKey(value) && !REVIEW_ONLY_PROVIDERS.has(value);
+  return isProviderKey(value) && value !== "opus" && !REVIEW_ONLY_PROVIDERS.has(value);
 }
 
 export const PROVIDER_LABELS: Record<ProviderKey, string> = {
@@ -290,8 +279,7 @@ export const CHINA_PROVIDERS: ReadonlySet<ProviderKey> = new Set<ProviderKey>([
  * Grok is the heaviest draw per solve on the owner's OpenCode Go plan after
  * Gemini 4 Argon ($4 / $20 per 1M tokens to Grok's $2 / $6, about 1,060
  * requests a month on its own cap - October 2026) and Kimi K3 ($3 / $15,
- * compared with $2 / $10 for K3.1 Pro). The Flagship tier's two use prepaid
- * API credit at $8 / $40 per 1M tokens for Astra and $4 / $20 for Opus 5.5.
+ * compared with $2 / $10 for K3.1 Pro). Flagship uses prepaid OpenAI credit.
  */
 export const HIGHER_CREDIT_PROVIDERS: ReadonlySet<ProviderKey> = new Set<ProviderKey>([
   "grok",
@@ -387,8 +375,7 @@ export const DEFAULT_ALIGNER: ModelChoice = { provider: "deepseek" };
 export const DEFAULT_CLASSIFIER: ModelChoice = { provider: "deepseek" };
 
 /**
- * The upstream accounts. "openai" and "anthropic" (11 November 2026) are the
- * vendors' own APIs, on the owner's prepaid credit, for the Flagship tier.
+ * Flagship uses "openai". Keep "anthropic" for historical records.
  */
 export type ChannelKey = "poe" | "opencode" | "google" | "google-backup" | "openai" | "anthropic";
 

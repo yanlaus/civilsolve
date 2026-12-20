@@ -13,6 +13,7 @@
 import { ArrowDown, Check, Hourglass, ListChecks, Loader2, Scale, X } from "lucide-react";
 import type { Alignment } from "../../../shared/align";
 import { MAX_JUDGED_SOLUTIONS } from "../../../shared/judgement";
+import { isFlagship } from "@/lib/flagship";
 import type { EffortKey } from "../../../shared/prompt";
 import {
   DEFAULT_JUDGE,
@@ -97,6 +98,7 @@ export function AnswerSummary({
   onCompareAgain?: () => void;
 }) {
   const shown = order.filter((key) => runs[key].status !== "idle");
+  const flagship = isFlagship(shown);
   const finished = shown.filter((key) => runs[key].status === "done");
   const running = shown.filter((key) => isRunActive(runs[key]));
 
@@ -107,6 +109,8 @@ export function AnswerSummary({
   const verdict = judgeRun.status === "done" ? judgeRun : null;
   const headline = !finished.length
     ? "Solving · 解緊題"
+    : verdict?.judgement.checks
+      ? "Independent check ready · 已有覆核結果"
     : verdict
       ? `Cross-checked: ${verdict.judgement.correct.length} of ${verdict.solvers.length} correct · 已核對：${verdict.solvers.length} 個有 ${verdict.judgement.correct.length} 個啱`
       : `${finished.length} answer${finished.length === 1 ? "" : "s"} · ${finished.length} 個答案`;
@@ -150,6 +154,8 @@ export function AnswerSummary({
     ? "Needs this run's images, which this browser no longer has."
     : locked
       ? "Waits until the new upload is ready."
+      : flagship
+        ? toJudge.length ? "" : "Waiting for the solution."
       : toJudge.length < 2
         ? "Needs at least two finished solutions."
         : "";
@@ -204,7 +210,7 @@ export function AnswerSummary({
           className="mt-1 inline-flex items-center gap-1 text-sm font-semibold text-cs-accent underline-offset-2 hover:underline"
         >
           <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
-          {judgeLabel}'s verified answer is in the Cross-check · 核對後答案喺下面
+          {flagship ? "See independent check · 查看覆核結果" : `${judgeLabel}'s verified answer is in the Cross-check · 核對後答案喺下面`}
         </button>
       ) : null}
 
@@ -310,9 +316,10 @@ export function AnswerSummary({
             }`}
           >
             <Scale className="h-4 w-4" aria-hidden="true" />
-            {judging ? "Cross-checking..." : "核對答案 · Run the cross-check"}
+            {judging ? "Cross-checking..." : flagship ? "獨立覆核 · Run independent check (+2)" : "核對答案 · Run the cross-check"}
           </button>
           <span className="text-xs text-cs-ink-3">
+            {flagship ? (blocked || "Astra performs a blind calculation and a final review.") : <>
             {(blocked && `${blocked} `) ||
               `${judgeName} grades ${toJudge.length} solutions - one model call. ${
                 leftOut ? `${leftOut} ${running.length === 1 ? "is" : "are"} still solving and not in it. ` : ""
@@ -320,6 +327,7 @@ export function AnswerSummary({
             <button type="button" onClick={scrollToCrossCheck} className="font-semibold text-cs-accent underline-offset-2 hover:underline">
               Choose the judge
             </button>
+            </>}
           </span>
         </div>
       ) : null}

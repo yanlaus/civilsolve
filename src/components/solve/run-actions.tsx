@@ -197,8 +197,7 @@ export function CrossCheckControls({
   const judge: ModelChoice =
     canonicalChoice(judgePick ??
     (judgeRun.status !== "idle" ? { provider: judgeRun.judge, variant: variants.judge } : defaultJudge));
-  // With the run's own judge in it when the list leaves it out: the Flagship
-  // tier's Claude Opus 5.5.
+  // Flagship uses its own independent check instead of this picker.
   const judges = choicesWith(judge, configured, "judge");
 
   // How hard the judge thinks: high by default, the most reliable level

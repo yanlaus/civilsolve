@@ -19,6 +19,8 @@ const KEY = "civilsolve:last-run";
 export const RETENTION_MS = 24 * 60 * 60 * 1000;
 
 export type SavedJudge = {
+  /** Flagship only. Distinct from both the primary solution and final verdict. */
+  examinerJobId?: string;
   provider: ProviderKey;
   /** Which of the judge's models, when it offers several (Gemini Flash or Pro). */
   variant?: ModelVariant;
@@ -52,6 +54,8 @@ export type SavedStudy = {
 };
 
 export type SavedRun = {
+  /** New single-model runs only. Old two-model verdicts retain their original labels. */
+  flagship?: true;
   savedAt: number;
   /** The solvers, in picker order. */
   providers: ProviderKey[];

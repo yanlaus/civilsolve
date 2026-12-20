@@ -230,7 +230,7 @@ export async function withResume<T>(
     } catch (error) {
       if (signal.aborted || handle.stopped) throw error;
       if (error instanceof JobLostError) {
-        if (restarts >= MAX_RESTARTS) throw error;
+        if (handle.sentOnce || restarts >= MAX_RESTARTS) throw error;
         restarts += 1;
       } else if (!isConnectionLost(error)) {
         throw error;
@@ -332,6 +332,8 @@ async function errorMessage(response: Response) {
  * server's) to convert them.
  */
 export type JobHandle = {
+  /** A paid Flagship job may reconnect via GET but must never POST twice. */
+  sentOnce?: boolean;
   id: string | null;
   connections: number;
   timing?: { startedAt?: number; clockOffset: number };
@@ -410,6 +412,8 @@ export async function openTaskStream(
   if (body === null) {
     throw new Error("This result is no longer available - results are kept for 24 hours.");
   }
+  if (handle.sentOnce) throw new Error("The Astra job could not be recovered. Retry manually to avoid duplicate charges.");
+  if (url.endsWith("/astra")) handle.sentOnce = true;
   return fetchSseStream(url, body, signal);
 }
 

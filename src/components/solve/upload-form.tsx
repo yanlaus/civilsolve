@@ -62,7 +62,7 @@ import {
   forgetSavedMode,
   MODES,
   PRESETS,
-  TIER_COST,
+  solverSelection,
   TIERS,
   type Preset,
   type SolveMode,
@@ -248,6 +248,7 @@ export function UploadForm({
   // Auto for every new question: a subject left picked would send the next
   // question - perhaps another course's - the wrong guide.
   const [subject, setSubject] = useState<SubjectChoice>("auto");
+  const [includeAstra, setIncludeAstra] = useState(true);
   // A saved question's lecture notes, sent again as they were, and - while
   // the student picks how to solve it again - where it came from: a History
   // entry's title, or none for the question on the page.
@@ -271,6 +272,7 @@ export function UploadForm({
       });
     });
     setNotes(prefill.notes);
+    setIncludeAstra(true);
     setLectureFiles([]);
     setSavedReference(prefill.reference ?? null);
     setAgain({ title: prefill.title });
@@ -283,6 +285,7 @@ export function UploadForm({
   useEffect(forgetSavedMode, []);
   // Smart or Expert, for Careful and Quick (16 October 2026); Custom has none.
   const [tier, setTier] = useState<Tier>(DEFAULT_TIER);
+  const flagship = mode !== "custom" && tier === "flagship";
   const [verifyEnabled, setVerifyEnabled] = useState(() => presetOf(DEFAULT_MODE, DEFAULT_TIER)?.verify ?? false);
   const [interpreterA, setInterpreterA] = useState<ModelChoice>(DEFAULT_INTERPRETERS[0]);
   const [interpreterB, setInterpreterB] = useState<ModelChoice>(DEFAULT_INTERPRETERS[1]);
@@ -297,9 +300,13 @@ export function UploadForm({
   // (Gemini: Flash).
   const [variants, setVariants] = useState<Partial<Record<ProviderKey, ModelVariant>>>(DEFAULT_VARIANTS);
   const [effort, setEffort] = useState<EffortKey>(() => presetOf(DEFAULT_MODE, DEFAULT_TIER)?.effort ?? "high");
-  const [selectedProviders, setSelectedProviders] = useState<ProviderKey[]>(
+  const [baseProviders, setBaseProviders] = useState<ProviderKey[]>(
     () => presetOf(DEFAULT_MODE, DEFAULT_TIER)?.providers ?? DEFAULT_SOLVERS,
   );
+  const astraOption = solverSelection(
+    mode, tier, baseProviders, includeAstra, !providerStatus || Boolean(providerStatus.astra?.configured),
+  );
+  const selectedProviders = astraOption.providers;
   // The cross-check, run by itself once the solutions are in (3 October
   // 2026; until then it was started from the solutions only).
   const [autoCheckEnabled, setAutoCheckEnabled] = useState(() => presetOf(DEFAULT_MODE, DEFAULT_TIER)?.autoCheck ?? false);
@@ -319,14 +326,14 @@ export function UploadForm({
   // Once the server says which providers actually have a key, untick the
   // ones that do not.
   useEffect(() => {
-    if (!providerStatus) return;
-    setSelectedProviders((current) => {
+    if (!providerStatus || flagship) return;
+    setBaseProviders((current) => {
       const configured = current.filter((key) => modelStatus(providerStatus[key], variants[key])?.configured);
       if (configured.length) return configured;
       const firstConfigured = SOLVER_KEYS.find((key) => modelStatus(providerStatus[key], variants[key])?.configured);
       return firstConfigured ? [firstConfigured] : current;
     });
-  }, [providerStatus, variants]);
+  }, [providerStatus, variants, flagship]);
 
   const isAvailable = (provider: ProviderKey, variant = variants[provider]) =>
     providerStatus ? modelStatus(providerStatus[provider], variant)?.configured !== false : true;
@@ -390,19 +397,21 @@ export function UploadForm({
     effortBand(choice).clamp(passEffortPicks[role]);
   const ceilingLabels = labelsFor((key) => providerCeiling(key) === ceilingIndex);
   const autoJudgeEffort = effortBand(autoJudge).clamp(autoJudgeEffortPick);
-  // The cross-check needs two solutions to compare.
-  const autoCheckOn = autoCheckEnabled && selectedProviders.length >= 2;
+  const direct = flagship && mode === "quick";
+  // Quick has no reading call in which to select a guide. Keep the user's
+  // previous selection on other tiers when switching back.
+  const subjectPick = direct && subject === "auto" ? "other" : subject;
+  const autoCheckOn = autoCheckEnabled && (flagship || selectedProviders.length >= 2);
   useEffect(() => {
     onPlanChange?.({ verify: verifyEnabled, autoCheck: autoCheckOn });
   }, [onPlanChange, verifyEnabled, autoCheckOn]);
-  const callCount = selectedProviders.length + (verifyEnabled ? 3 : 0) + (autoCheckOn ? 1 : 0);
-  /** A question's cost on a tier billed per token (Flagship), for the mode picked. */
-  const tierCost = mode === "custom" ? undefined : TIER_COST[tier]?.[mode];
+  const callCount = selectedProviders.length + (verifyEnabled ? 3 : 0) + (autoCheckOn ? (flagship ? 2 : 1) : 0);
 
   /** Fills in every setting from a preset - its own defaults for the rest. */
   function applyPreset(preset: Preset) {
     const presetVariants = { ...DEFAULT_VARIANTS, ...preset.variants };
-    setSelectedProviders(preset.providers.filter((provider) => isAvailable(provider, presetVariants[provider])));
+    setIncludeAstra(true);
+    setBaseProviders(preset.providers.filter((provider) => provider === "astra" || isAvailable(provider, presetVariants[provider])));
     setEffort(preset.effort);
     setVerifyEnabled(preset.verify);
     setInterpreterA(preset.readers?.[0] ?? DEFAULT_INTERPRETERS[0]);
@@ -441,7 +450,7 @@ export function UploadForm({
         reconciler: verifier,
         judge: autoJudge,
       });
-      setSelectedProviders(picks.providers);
+      setBaseProviders(picks.providers);
       setInterpreterA(picks.readers[0]);
       setInterpreterB(picks.readers[1]);
       setVerifier(picks.reconciler);
@@ -476,13 +485,11 @@ export function UploadForm({
 
   // Two readers that are the same model would just agree with themselves.
   const verifyConfigError =
-    verifyEnabled && choiceKey(interpreterA) === choiceKey(interpreterB)
+    verifyEnabled && !flagship && choiceKey(interpreterA) === choiceKey(interpreterB)
       ? "Pick two different models to read the question independently."
       : "";
 
-  // A tier whose own models have no key on the server (Flagship before its
-  // OPENAI_API_KEY and ANTHROPIC_API_KEY are set) cannot run: say so, rather
-  // than let the untick above leave another model solving under its name.
+  // Keep a missing tier-specific key visible. Never substitute another model.
   const tierUnavailable =
     mode === "custom"
       ? []
@@ -659,7 +666,7 @@ export function UploadForm({
 
   // Keeps picker order, which is also the order the judge sees solutions in.
   function toggleProvider(provider: ProviderKey) {
-    setSelectedProviders((current) =>
+    setBaseProviders((current) =>
       current.includes(provider)
         ? current.filter((key) => key !== provider)
         : PROVIDER_KEYS.filter((key) => key === provider || current.includes(key)),
@@ -682,7 +689,7 @@ export function UploadForm({
             interpreterB,
             verifier,
             effortA: passEffort("a", interpreterA),
-            effortB: passEffort("b", interpreterB),
+            effortB: flagship ? "high" : passEffort("b", interpreterB),
             verifierEffort: passEffort("v", verifier),
           }
         : null,
@@ -692,18 +699,19 @@ export function UploadForm({
       autoCheck: autoCheckOn ? { judge: autoJudge, effort: autoJudgeEffort } : null,
       crossCheckJudge: autoJudge,
       ...(savedReference ? { savedReference } : {}),
-      subject,
+      subject: subjectPick,
     });
   }
 
   const bannerError =
     error || fileError || pageConfigError || verifyConfigError || solverConfigError;
 
-  /** Clears the question for the next one; the mode and settings stay. */
+  /** New questions start with the default Astra option for the current preset. */
   function newQuestion() {
     setQueuedFiles([]);
     setNotes("");
     setSubject("auto");
+    setIncludeAstra(true);
     setFileError("");
     setSavedReference(null);
     setAgain(null);
@@ -1006,15 +1014,15 @@ export function UploadForm({
           <span className="font-sans text-sm font-normal text-cs-ink-3">科目</span>
         </p>
         <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Subject">
-          {SUBJECT_CHOICES.map((choice) => (
+          {SUBJECT_CHOICES.filter((choice) => !direct || choice !== "auto").map((choice) => (
             <button
               key={choice}
               type="button"
               role="radio"
-              aria-checked={subject === choice}
+              aria-checked={subjectPick === choice}
               onClick={() => setSubject(choice)}
               className={`rounded-cs border-2 px-3 py-1.5 text-sm transition ${
-                subject === choice
+                subjectPick === choice
                   ? "border-cs-accent bg-cs-muted font-semibold text-cs-accent"
                   : "border-cs-line bg-cs-surface text-cs-ink-2 hover:border-cs-accent hover:text-cs-accent"
               }`}
@@ -1033,7 +1041,11 @@ export function UploadForm({
           ))}
         </div>
         <p className="mt-2 text-xs text-cs-ink-3">
-          {subject === "auto"
+          {direct && subjectPick === "other"
+            ? "Quick uses one Astra call. Pick a subject above to use its course guide. Other uses no guide. · 快速模式只用一次，選科才會套用課程指引。"
+            : flagship && subjectPick === "auto"
+            ? "Astra picks the subject while reconciling the readings. · Astra 核對題目時同時分科。"
+            : subject === "auto"
             ? "DeepSeek looks at the question first and picks its subject, so the solutions follow that course's lecture methods. · DeepSeek 先睇題目分科目，答案就跟返嗰科嘅課堂方法。"
             : subject === "other"
               ? "No course guide: the question is solved the usual way. · 唔用課程指引。"
@@ -1180,7 +1192,10 @@ export function UploadForm({
             ))}
           </div>
         ) : null}
-        <p className="mt-2 text-xs text-cs-ink-3">{MODES.find((option) => option.key === mode)?.blurb}</p>
+        <p className="mt-2 text-xs text-cs-ink-3">{flagship
+          ? direct ? "One solve. Ask for an independent check afterwards if needed."
+            : "Two readings and a reconciliation, then confirm before the solution and blind calculation run in parallel."
+          : MODES.find((option) => option.key === mode)?.blurb}</p>
         {mode !== "custom" ? (
           <p className="mt-1 text-xs text-cs-ink-3">
             {TIERS.find((option) => option.key === tier)?.blurb}
@@ -1192,15 +1207,37 @@ export function UploadForm({
                 allowances; the cross-check uses Claude Opus. · 用多啲額度、慢啲。
               </span>
             ) : null}
-            {tierCost ? (
-              // Billed per token on the vendors' prepaid credit (Flagship).
+            {flagship ? (
               <span className="mt-1 flex items-start gap-1 font-semibold text-[#b35c1e]">
                 <Flame className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                Billed per token on the OpenAI and Anthropic accounts: about {tierCost} a question. · 按 token
-                收費，每題約 {tierCost}。
+                Uses OpenAI prepaid credit. · 按 token 收費，使用 OpenAI 預付額度。
               </span>
             ) : null}
           </p>
+        ) : null}
+        {astraOption.offered ? (
+          <label className="mt-3 flex cursor-pointer items-start gap-2.5 rounded-cs border border-cs-line-soft bg-cs-surface px-4 py-3 text-sm">
+            <input
+              type="checkbox"
+              checked={astraOption.checked}
+              disabled={!astraOption.available}
+              onChange={(event) => setIncludeAstra(event.target.checked)}
+              aria-labelledby="astra-solver-label"
+              aria-describedby="astra-solver-cost"
+              className="mt-0.5 h-4 w-4 shrink-0 accent-cs-accent"
+            />
+            <span>
+              <span id="astra-solver-label" className="flex flex-wrap gap-x-2 font-semibold text-cs-ink">
+                <span>Include flagship model as a solver</span>
+                <span>加入旗艦模型解題</span>
+              </span>
+              <span id="astra-solver-cost" className="mt-1 block text-xs text-cs-ink-2">
+                {astraOption.available
+                  ? "GPT-6.3 Astra · +1 OpenAI call · 按 token 收費"
+                  : "GPT-6.3 Astra is unavailable for this run. · 這次未能加入 GPT-6.3 Astra。"}
+              </span>
+            </span>
+          </label>
         ) : null}
         {mode !== "custom" ? (
           // What the preset will run, stage by stage with the models' logos,
@@ -1224,8 +1261,11 @@ export function UploadForm({
           </div>
         ) : null}
         <p className="mt-2 text-xs text-cs-ink-3">
-          This run makes {callCount} model call{callCount === 1 ? "" : "s"} · 呢次會用 {callCount} 個 model call
-          {autoCheckOn ? "" : " · cross-check +1 if you tap it · 核對答案再加 1 個"}
+          {astraOption.offered ? "Read, Solve & Check · " : "This run makes "}{callCount} model call{callCount === 1 ? "" : "s"} · 呢次會用 {callCount} 個 model call
+          {autoCheckOn ? "" : flagship ? " · optional check +2 · 額外核對再加 2 個" : " · cross-check +1 if you tap it · 核對答案再加 1 個"}
+          {astraOption.offered && (
+            <span className="mt-1 block">Auto subject detection and answer comparison are counted separately. · 自動分科及答案比較另計。</span>
+          )}
         </p>
       </section>
 

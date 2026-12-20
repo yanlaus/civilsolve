@@ -110,6 +110,10 @@ export async function describeRequest(
   if (kind === "visualize") detail = body?.fix ? "fix" : body?.purpose === "diagrams" ? "diagrams" : "draw";
   // The course subject a solution was asked under (shared/subjects.ts).
   if (kind === "solve" || kind === "judge") detail = text(body?.subject);
+  if (provider === "astra") {
+    if (kind === "interpret" && (body?.role === "literal" || body?.role === "engineering")) detail = body.role;
+    if (kind === "solve" && body?.role === "examiner") detail = detail ? `examiner · ${detail}` : "examiner";
+  }
   return {
     kind,
     detail,

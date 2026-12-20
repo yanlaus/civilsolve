@@ -35,6 +35,7 @@ export type HistoryEntry = {
   interpretation?: string;
   solutions: Partial<Record<ProviderKey, HistorySolution>>;
   verdict?: {
+    checks?: import("../../shared/judgement").PartCheck[];
     judge: ProviderKey;
     variant?: ModelVariant;
     model?: string;

@@ -16,7 +16,7 @@ import {
   TriangleAlert,
   X,
 } from "lucide-react";
-import { SOLUTION_LETTERS } from "../../../shared/judgement";
+import { CHECK_LABELS, SOLUTION_LETTERS } from "../../../shared/judgement";
 import {
   DEFAULT_JUDGE,
   PROVIDER_KEYS,
@@ -58,6 +58,7 @@ import type { AlignState } from "@/hooks/use-align";
 import type { AskThreads, AskWriter } from "@/hooks/use-ask";
 import type { VisualControls } from "@/hooks/use-visual";
 import { AnswerSummary } from "./answer-summary";
+import { isFlagship } from "@/lib/flagship";
 import { AskPanel } from "./ask-panel";
 import { DiagramList } from "./diagram-prompts";
 import { HintStepper } from "./hint-stepper";
@@ -153,6 +154,7 @@ function solverMark(
   if (judgeRun.status !== "done") return null;
   const index = judgeRun.solvers.indexOf(provider);
   if (index < 0 || changedSinceVerdict(judgeRun, provider, versions)) return null;
+  if (judgeRun.judgement.checks?.some((part) => part.status === "unresolved" || part.status === "not_checked")) return null;
   return judgeRun.judgement.correct.includes(index) ? "correct" : "wrong";
 }
 
@@ -378,6 +380,7 @@ export default function SolutionPanel({
   );
   // "Gemini (4 Neon)" when the run picked one of a provider's models.
   const nameOf = (key: ProviderKey) => solverName(key, runs, variants);
+  const flagship = isFlagship(visibleProviders.map((provider) => provider.key));
   const firstDone = visibleProviders.find(
     (provider) => runs[provider.key].status === "done",
   )?.key;
@@ -493,7 +496,7 @@ export default function SolutionPanel({
   // "Ask about this step" beside each step of the working (ask-panel.tsx).
   const askAction = useMemo<StepAction | undefined>(
     () =>
-      askBlocked
+      askBlocked || flagship
         ? undefined
         : (step: SolutionStep) => (
             <button
@@ -506,7 +509,7 @@ export default function SolutionPanel({
               問呢一步 · Ask
             </button>
           ),
-    [askBlocked, activeProvider],
+    [askBlocked, activeProvider, flagship],
   );
   const activeProgress = progress[activeProvider];
   // Ticks every second while anything is still running, for the clocks.
@@ -537,7 +540,8 @@ export default function SolutionPanel({
     if (judgeRun.status !== "done" || !judgeRun.judgement.final_answer) return "";
     const solution = judgeRun.judgement.verified_solution?.trim();
     return [
-      "<h1>Verified final answer</h1>",
+      judgeRun.judgement.checks ? "<h1>Independent check</h1>" : "<h1>Verified final answer</h1>",
+      ...(judgeRun.judgement.checks ? [renderMarkdown(judgeRun.judgement.assessments[0])] : []),
       renderMarkdown(judgeRun.judgement.final_answer),
       solution ? "<h2>Full solution</h2>" : "",
       solution ? renderMarkdown(solution) : "",
@@ -868,7 +872,7 @@ export default function SolutionPanel({
               <SolutionArticle source={viewSource(activeArtifact, shownView)} />
             )}
 
-            <div className="border-t border-cs-line-soft px-4 pt-4 sm:px-7">
+            {!flagship && <div className="border-t border-cs-line-soft px-4 pt-4 sm:px-7">
               <AskPanel
                 key={activeProvider}
                 provider={activeProvider}
@@ -889,11 +893,12 @@ export default function SolutionPanel({
                 }
                 onStop={(id) => onStopAsk(activeProvider, id)}
               />
-            </div>
+            </div>}
 
             <div className="border-t border-cs-line-soft px-4 py-4 sm:px-7">
               <RevisePanel
                 title={`Not right? Give ${activeLabel} instructions and re-generate`}
+                buttonLabel={flagship ? "Re-generate (+1)" : undefined}
                 placeholder="e.g. The inclined jet is 30° from the vertical, not the horizontal. Take the inlet pressure as gauge. Show the continuity step."
                 hint={`Sends the question images, your notes${
                   interpretation ? ", the confirmed reading" : ""
@@ -971,21 +976,21 @@ export default function SolutionPanel({
         )}
       </div>
 
-      <AddSolver
+      {!flagship && <AddSolver
         runs={runs}
         judgeRun={judgeRun}
         providerStatus={providerStatus}
         canRerun={canRerun}
         locked={locked}
         onSolveProvider={solveWith}
-      />
+      />}
       </div>
 
       {/* Diagrams 畫圖 under the answers (22 October 2026, the owner's
           request): the diagrams the question asks for, drawn by themselves
           as an exam answer would draw them; nothing shows when no solution
           lists one (visual-section.tsx). */}
-      {diagramSources(runs, judgeRun).length || diagrams.deck || diagrams.task.status !== "idle" ? (
+      {!flagship && (diagramSources(runs, judgeRun).length || diagrams.deck || diagrams.task.status !== "idle") ? (
         <VisualSection
           purpose="diagrams"
           deck={diagrams.deck}
@@ -1023,7 +1028,26 @@ export default function SolutionPanel({
         className="mt-8 scroll-mt-28 outline-none sm:scroll-mt-20 print:hidden"
         aria-labelledby="cross-check-heading"
       >
-        <StickyHeading id="cross-check-heading" icon={Scale} title="Cross-check" chinese="交叉核對" />
+        <StickyHeading id="cross-check-heading" icon={Scale} title={flagship ? "Independent check" : "Cross-check"} chinese={flagship ? "獨立覆核" : "交叉核對"} />
+        {flagship ? (
+          <div className="space-y-2 text-sm">
+            <p className="text-cs-ink-2">
+              GPT-6.3 Astra recalculates from the original pages without seeing your solution.
+              A separate judge compares both calculations. The same model can repeat a mistake.
+            </p>
+            {!judgeBusy && (
+              <button type="button" disabled={!firstDone || locked || !canRerun}
+                onClick={() => onCrossCheck({ provider: "astra" }, ["astra"], "high")}
+                className="cs-primary rounded-cs bg-cs-accent px-4 py-2 font-semibold text-cs-on-accent disabled:opacity-50">
+                {judgeRun.status === "idle" ? "Run independent check" : "Check again"} · 2 calls
+              </button>
+            )}
+            {!canRerun ? <p>Upload the original question again to run a new check.</p> : null}
+            {judgeRun.status === "idle" || judgeRun.status === "error" ? (
+              <p className="text-cs-ink-3">{CHECK_LABELS.not_checked}</p>
+            ) : null}
+          </div>
+        ) : <>
         <p className="mb-3 text-xs text-cs-ink-3">
           Optional - a judge model grades the solutions you tick against the question and gives
           the verified answer.
@@ -1038,6 +1062,7 @@ export default function SolutionPanel({
           onCrossCheck={onCrossCheck}
           defaultJudge={crossCheckJudge}
         />
+        </>}
 
         {judgeRun.status !== "idle" ? (
           <div className="mt-4">
@@ -1078,8 +1103,8 @@ export default function SolutionPanel({
 
       {/* Study notes last: written from a solution or the verdict above, as
           picked on each card, and never sent back to the cross-check. */}
-      {visibleProviders.some((provider) => runs[provider.key].status === "done") ||
-      STUDY_KINDS.some((kind) => studyRuns[kind].status !== "idle") ? (
+      {!flagship && (visibleProviders.some((provider) => runs[provider.key].status === "done") ||
+      STUDY_KINDS.some((kind) => studyRuns[kind].status !== "idle")) ? (
         <StudyNotes
           studyRuns={studyRuns}
           studyProgress={studyProgress}
@@ -1115,9 +1140,9 @@ export default function SolutionPanel({
 
       {/* Visualize after the notes: a solution or the verdict above drawn as
           interactive boards, in a sandbox (visual-section.tsx). */}
-      {visibleProviders.some((provider) => runs[provider.key].status === "done") ||
+      {!flagship && (visibleProviders.some((provider) => runs[provider.key].status === "done") ||
       visual.deck ||
-      visual.task.status !== "idle" ? (
+      visual.task.status !== "idle") ? (
         <VisualSection
           deck={visual.deck}
           task={visual.task}
@@ -1374,6 +1399,22 @@ function JudgementCard({
 
       {/* The verdict itself, first and on its own: which solution is right,
           which is wrong - before any of the reasoning. */}
+      {judgement.checks ? (
+        <div className="mt-3 space-y-3">
+          <p className="text-xs text-cs-ink-3">A · Main solution　 B · Blind calculation</p>
+          {judgement.checks.map(({ part, status, evidence }, i) => (
+            <div className="rounded-cs border border-cs-line-soft p-3" key={i}>
+              <div className="flex flex-wrap items-baseline gap-2 font-semibold">
+                <MathProse source={part} />
+                <span className={status === "verified" ? "text-cs-success" : status === "corrected" ? "text-cs-danger" : "text-cs-ink-2"}>
+                  {CHECK_LABELS[status]}
+                </span>
+              </div>
+              <MathProse source={evidence} />
+            </div>
+          ))}
+        </div>
+      ) : <>
       <ul className="mt-3 grid gap-2 sm:grid-cols-2" aria-label="Verdict per solution">
         {solvers.map((provider, index) => {
           const correct = judgement.correct.includes(index);
@@ -1407,6 +1448,7 @@ function JudgementCard({
       <p className={`mt-3 text-base font-semibold ${headlineTone}`}>
         {verdictHeadline(labels, judgement.correct)}
       </p>
+      </>}
       {skipped.length ? (
         <p className="mt-1 text-xs text-cs-ink-3">
           Not graded: {skipped.map(nameOf).join(", ")} returned
@@ -1444,7 +1486,7 @@ function JudgementCard({
         <div className="mt-3">
           <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-semibold uppercase tracking-[0.15em] text-cs-ink-3">
-              Verified final answer
+              {judgement.checks ? "Final answer and limitations" : "Verified final answer"}
             </span>
             <PdfButton
               small
@@ -1503,7 +1545,7 @@ function JudgementCard({
             </div>
           ) : null}
 
-          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          {!judgement.checks && <div className="mt-4 grid gap-3 sm:grid-cols-2">
             {solvers.map((provider, index) => (
               <Assessment
                 key={provider}
@@ -1515,7 +1557,7 @@ function JudgementCard({
                 correct={judgement.correct.includes(index)}
               />
             ))}
-          </div>
+          </div>}
 
           {judgement.traditional_chinese ? (
             <div className="mt-4 rounded-cs border border-cs-line-soft bg-cs-muted px-4 py-3">
@@ -1536,7 +1578,7 @@ function JudgementCard({
           hint={`Sends the question images, your notes${
             interpretation ? ", the confirmed reading" : ""
           }, the solutions graded here as they are now, this verdict and your instructions back to ${judgeLabel}. This verdict stays if that fails.`}
-          buttonLabel="Re-generate verdict"
+          buttonLabel={judgement.checks ? "Re-generate verdict (+1)" : "Re-generate verdict"}
           disabledReason={refineBlocked}
           onSubmit={onRefine}
         />

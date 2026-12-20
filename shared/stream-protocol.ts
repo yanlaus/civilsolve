@@ -25,6 +25,10 @@ export type RevisionRequest = {
 };
 
 export type SolveRequestBody = {
+  /** Only on the independent Astra solve. Excludes the reading and any earlier answer. */
+  role?: "examiner";
+  /** Explicit student edits only, for the independent examination. */
+  corrections?: string;
   images: string[]; // data:image/...;base64,... (uploads + rasterized PDF pages)
   notes: string;
   effort: EffortKey;
@@ -45,6 +49,7 @@ export type SolveRequestBody = {
 };
 
 export type InterpretRequestBody = {
+  role?: "literal" | "engineering";
   /** "revise": the user's instructions applied to the reading under review. */
   mode: "interpret" | "verify" | "revise";
   images: string[];
@@ -66,6 +71,10 @@ export type InterpretRequestBody = {
  * order - the judge never learns which provider wrote which.
  */
 export type JudgeRequestBody = {
+  /** Flagship compares the primary solve with a separate blind exam. */
+  independent?: true;
+  referenceText?: string;
+  referenceImages?: string[];
   images: string[];
   notes: string;
   /** Human-confirmed problem statement from the optional interpretation pass. */
@@ -321,6 +330,7 @@ export function estimateBodyBytes(body: {
   referenceText?: string;
   referenceImages?: string[];
   solutions?: string[];
+  corrections?: string;
   verdict?: string;
   revision?: RevisionRequest;
   fix?: VisualFix;
@@ -331,6 +341,7 @@ export function estimateBodyBytes(body: {
   }
   const text =
     body.notes +
+    (body.corrections || "") +
     (body.interpretation || "") +
     (body.referenceText || "") +
     (body.solutions ? body.solutions.join("") : "") +

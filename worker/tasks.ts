@@ -8,6 +8,7 @@
 // task here.
 
 import { alignSchema, parseAlign } from "../shared/align";
+import { AUDIT_READING, EXAMINER, READER_ROLES, auditPrompt, auditSchema, parseAudit, readingWithSubject } from "./flagship";
 import { askSchema, parseAsk } from "../shared/ask";
 import {
   interpretationSchema,
@@ -90,7 +91,7 @@ export function isTaskKind(value: string): value is TaskKind {
   return (TASK_KINDS as string[]).includes(value);
 }
 
-export type BuiltTask = { params: RunTaskParams } | { error: string; status: 400 | 404 };
+export type BuiltTask = { params: RunTaskParams } | { error: string; status: 400 | 404 | 410 };
 
 type ImagesResult = { images: string[] } | { error: string };
 
@@ -158,6 +159,14 @@ export function buildTask(
   env: WorkerEnv,
 ): BuiltTask {
   if (!isProviderKey(providerName)) return { error: "Unknown provider.", status: 404 };
+  if (providerName === "opus") return { error: "Claude Opus 5.5 is retired. Start a new Flagship run.", status: 410 };
+  if (body.role !== undefined && !(providerName === "astra" && (
+    (kind === "solve" && body.role === "examiner") ||
+    (kind === "interpret" && body.mode === "interpret" && (body.role === "literal" || body.role === "engineering"))
+  ))) return { error: "Invalid Flagship role.", status: 400 };
+  if (body.independent !== undefined && !(kind === "judge" && providerName === "astra" && body.independent === true)) {
+    return { error: "Independent checks are only available on Flagship.", status: 400 };
+  }
   if (kind === "solve" && !isSolverKey(providerName)) {
     return {
       error: `${PROVIDER_LABELS[providerName]} reads questions and judges answers, but does not solve.`,
@@ -215,6 +224,11 @@ function buildSolve(
   const assignment = readAssignment(body);
   if ("error" in assignment) return { error: assignment.error, status: 400 };
 
+  const exam = body.role === "examiner";
+  if (exam && (body.interpretation || body.revision || body.solutions)) {
+    return { error: "The independent examiner cannot receive a prior reading or solution.", status: 400 };
+  }
+  const corrections = exam ? readText(body.corrections, MAX_INTERPRETATION_LENGTH) : "";
   const reference = readImages(body.referenceImages, MAX_REFERENCE_IMAGES, "Lecture-notes images");
   if ("error" in reference) return { error: reference.error, status: 400 };
 
@@ -235,21 +249,21 @@ function buildSolve(
       task: {
         session: crypto.randomUUID(),
         prompt: ({ enforceShape, effort: effective }) =>
-          buildTutorPrompt(notes, effective, {
+          buildTutorPrompt(corrections ? notes + "\nExplicit student corrections:\n" + corrections : notes, effective, {
             enforceShape,
             interpretation: interpretation || undefined,
             referenceText: referenceText || undefined,
             hasReferenceImages: reference.images.length > 0,
             revision: revised.revision,
           }),
-        instructions: SOLVE_INSTRUCTIONS,
+        instructions: exam ? SOLVE_INSTRUCTIONS + "\n" + EXAMINER : SOLVE_INSTRUCTIONS,
         schemaName: "civil_solution",
         schema: solutionSchema as unknown as Record<string, unknown>,
         images: assignment.images,
         referenceImages: reference.images,
       },
       finalize: (rawText, { lastAttempt }) => ({
-        solution: finalizeProviderArtifact(provider, rawText, { allowIncomplete: lastAttempt }),
+        solution: finalizeProviderArtifact(provider, rawText, { allowIncomplete: provider !== "astra" && lastAttempt }),
       }),
     },
   };
@@ -266,6 +280,8 @@ function buildInterpret(
 
   const notes = readText(body.notes, MAX_NOTES_LENGTH);
   const mode = body.mode === "verify" || body.mode === "revise" ? body.mode : "interpret";
+  const audit = provider === "astra" && mode !== "interpret";
+  const role = body.role === "literal" || body.role === "engineering" ? READER_ROLES[body.role] : "";
   const requestedEffort: EffortKey | null =
     typeof body.effort === "string" && isEffortKey(body.effort) ? body.effort : null;
 
@@ -294,7 +310,7 @@ function buildInterpret(
         notes,
         a.slice(0, MAX_INTERPRETATION_LENGTH),
         b.slice(0, MAX_INTERPRETATION_LENGTH),
-        options,
+        { ...options, audit },
       );
   } else {
     buildPrompt = (options) => buildInterpretPrompt(notes, options);
@@ -318,18 +334,18 @@ function buildInterpret(
       task: {
         session: crypto.randomUUID(),
         prompt: buildPrompt,
-        instructions: INTERPRET_INSTRUCTIONS,
+        instructions: [INTERPRET_INSTRUCTIONS, audit ? AUDIT_READING : role].filter(Boolean).join("\n"),
         // The reconciler also writes the reading in Traditional Chinese, for
         // the review step; the readers only need English.
         // A revised reading is a reconciled one: same fields, Chinese included.
         schemaName: mode === "interpret" ? "civil_interpretation" : "civil_verified_interpretation",
-        schema: (mode !== "interpret"
+        schema: (audit ? readingWithSubject : mode !== "interpret"
           ? verifiedInterpretationSchema
           : interpretationSchema) as unknown as Record<string, unknown>,
         images: assignment.images,
       },
       finalize: (rawText, { lastAttempt }) => ({
-        interpretation: parseInterpretation(rawText, provider, { allowIncomplete: lastAttempt }),
+        interpretation: parseInterpretation(rawText, provider, { allowIncomplete: provider !== "astra" && lastAttempt }),
       }),
     },
   };
@@ -359,6 +375,13 @@ function buildJudge(
       status: 400,
     };
   }
+  const independent = provider === "astra";
+  if (independent && (body.independent !== true || candidates.length !== 2 ||
+      candidates.some((item) => item.length > MAX_SOLUTION_TEXT))) {
+    return { error: "Astra needs a full primary solution and a separate blind calculation.", status: 400 };
+  }
+  const references = readImages(independent ? body.referenceImages : undefined, MAX_REFERENCE_IMAGES, "Lecture-notes images");
+  if ("error" in references) return { error: references.error, status: 400 };
   const solutions = (candidates as string[]).map((entry) => entry.slice(0, MAX_SOLUTION_TEXT));
 
   const notes = readText(body.notes, MAX_NOTES_LENGTH);
@@ -377,18 +400,23 @@ function buildJudge(
       task: {
         session: crypto.randomUUID(),
         prompt: ({ enforceShape }) =>
-          buildJudgePrompt(notes, solutions, {
+          independent ? auditPrompt({
+            notes, solutions, interpretation,
+            referenceText: readText(body.referenceText, MAX_REFERENCE_TEXT),
+            revision: revised.revision,
+          }, references.images.length > 0) : buildJudgePrompt(notes, solutions, {
             enforceShape,
             interpretation: interpretation || undefined,
             revision: revised.revision,
           }),
         instructions: JUDGE_INSTRUCTIONS,
         schemaName: "civil_judgement",
-        schema: judgementSchema as unknown as Record<string, unknown>,
+        schema: (independent ? auditSchema : judgementSchema) as unknown as Record<string, unknown>,
+        ...(independent ? { referenceImages: references.images } : {}),
         images: assignment.images,
       },
       finalize: (rawText, { lastAttempt }) => ({
-        judgement: parseJudgement(rawText, provider, solutions.length, {
+        judgement: independent ? parseAudit(rawText) : parseJudgement(rawText, provider, solutions.length, {
           allowIncomplete: lastAttempt,
         }),
       }),

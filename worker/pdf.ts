@@ -150,7 +150,8 @@ function escapeHtml(value: string) {
 /** The PDF's title, which is also its file name. */
 export function pdfTitle(content: PdfContent) {
   if (content.kind === "study") return STUDY_TITLES[content.studyKind].title;
-  return content.kind === "solution" ? content.solution.title || "Solution" : "Verified final answer";
+  return content.kind === "solution" ? content.solution.title || "Solution"
+    : content.judgement.checks ? "Independent check" : "Verified final answer";
 }
 
 /**
@@ -261,7 +262,8 @@ export async function pdfDocument(content: PdfContent) {
               : []),
           ]
         : [
-            "<h1>Verified final answer</h1>",
+            content.judgement.checks ? "<h1>Independent check</h1>" : "<h1>Verified final answer</h1>",
+            ...(content.judgement.checks ? [render(content.judgement.assessments[0])] : []),
             render(content.judgement.final_answer),
             // The judge's full working behind it, since 14 October 2026.
             ...(content.judgement.verified_solution?.trim()

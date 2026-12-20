@@ -3,6 +3,7 @@
 // and the client (rendering the review step). No DOM, no Workers APIs.
 
 import { PROVIDER_LABELS, type ProviderKey } from "./providers";
+import { isSubjectKey, type SubjectKey } from "./subjects";
 import {
   cleanModelText,
   normalizeJsonCandidate,
@@ -13,6 +14,8 @@ import {
 } from "./solution";
 
 export type InterpretationResult = {
+  /** Returned alongside a Flagship reconciliation without a classifier request. */
+  subject?: SubjectKey;
   interpreted_problem: string;
   diagram_description: string;
   given: string;
@@ -189,7 +192,8 @@ function mostlyIn(text: string, other: string) {
  * whose gateway refuses strict schemas - write the same content under names
  * of their own, and as arrays or objects rather than strings.
  */
-const FIELD_KEYS: Record<keyof InterpretationResult, string[]> = {
+type ReadingField = Exclude<keyof InterpretationResult, "subject">;
+const FIELD_KEYS: Record<ReadingField, string[]> = {
   interpreted_problem: [
     "interpreted_problem",
     "interpretedProblem",
@@ -221,7 +225,7 @@ const FIELD_KEYS: Record<keyof InterpretationResult, string[]> = {
 
 const PART_KEYS = ["problems", "parts", "questions", "sub_questions"];
 
-function readField(record: Record<string, unknown>, field: keyof InterpretationResult) {
+function readField(record: Record<string, unknown>, field: ReadingField) {
   for (const key of FIELD_KEYS[field]) {
     const text = textOf(record[key]);
     if (text) return text;
@@ -252,7 +256,7 @@ function readReading(record: Record<string, unknown>): InterpretationResult {
     (value): value is unknown[] => Array.isArray(value) && value.length > 0,
   );
   const result = {} as InterpretationResult;
-  for (const field of Object.keys(FIELD_KEYS) as Array<keyof InterpretationResult>) {
+  for (const field of Object.keys(FIELD_KEYS) as ReadingField[]) {
     const top = readField(record, field);
     const perPart = parts
       ? parts
@@ -313,6 +317,7 @@ export function parseInterpretation(
 
   const record = unwrap(parsed as Record<string, unknown>);
   const result = readReading(record);
+  if (provider === "astra" && isSubjectKey(record.subject)) result.subject = record.subject;
   result.agreement = readingAgreement(result.agreement) ?? "";
 
   if (!result.interpreted_problem && !result.diagram_description) {

@@ -2,8 +2,8 @@
 // "Careful" or "Quick" and the form fills in the solvers, the thinking
 // level, the reading check and the cross-check; "Custom" is the full form,
 // as it was before. Quick is the default (the owner's call, 3 October 2026 -
-// Careful was for the first few hours): two calls, and the answer summary
-// says whether its two answers agree; Careful is one tap away for a
+// Careful was for the first few hours). The answer summary compares the
+// returned answers. Careful is one tap away for a
 // question where a misread diagram or a plausible wrong answer would cost.
 // The page opens on Quick every time (the owner, 4 October 2026): the mode
 // picked last is not remembered - it was, and a student who once picked
@@ -27,10 +27,25 @@ export type SolveMode = "careful" | "quick" | "custom";
  * Which models a preset runs (16 October 2026, the owner's request): Smart,
  * the default - light, fast models - Expert, each brand's top model, since
  * 17 October 2026 China, cheap China models on the OpenCode Go plan, and
- * since 11 November 2026 Flagship, OpenAI's and Anthropic's flagships on
- * their own APIs. Like the mode, not remembered: the page opens on Smart.
+ * Flagship, GPT-6.3 Astra on OpenAI's own API. Like the mode, not remembered: the page opens on Smart.
  */
 export type Tier = "smart" | "expert" | "china" | "flagship";
+
+/** Keep the paid extra solve separate from the preset's core models. It
+ * must never become a standalone Flagship run when the core is unavailable. */
+export function solverSelection(
+  mode: SolveMode,
+  tier: Tier,
+  base: ProviderKey[],
+  includeAstra = true,
+  astraAvailable = true,
+) {
+  const offered = mode !== "custom" && (tier === "smart" || tier === "expert");
+  const available = offered && astraAvailable && base.length > 0 && !base.includes("astra");
+  const checked = available && includeAstra;
+  const providers: ProviderKey[] = checked ? [...base, "astra"] : base;
+  return { offered, available, checked, providers };
+}
 
 export type Preset = {
   /** The solvers, in picker order. */
@@ -59,8 +74,8 @@ export const EXPERT_JUDGE: ModelChoice = { provider: "claude", variant: "opus" }
 
 /**
  * Expert's solvers, the owner's picks of 16 October 2026: Kimi K3, Gemini 4
- * Argon and Grok 4.7, all three on the OpenCode Go subscription - and no GPT
- * anywhere in Expert. Each draws on a small monthly allowance of its own
+ * Argon and Grok 4.7, all three on the OpenCode Go subscription. The
+ * optional Astra solve is billed separately. Each Go model has its own allowance
  * (about 490, 1,060 and 845 requests), and Grok is slow (236 s on the pipe
  * bifurcation; once nothing for 280 s).
  */
@@ -89,17 +104,10 @@ const CHINA_SOLVERS: Pick<Preset, "providers" | "effort" | "judge"> = {
   judge: CHINA_JUDGE,
 };
 
-/** Flagship's judge (the owner's pick): Claude Opus 5.5, at $4 / $20 per 1M tokens to Astra's $8 / $40. */
-export const FLAGSHIP_JUDGE: ModelChoice = { provider: "opus" };
-
-/**
- * Flagship's solvers, the owner's picks of 11 November 2026: GPT-6.3 Astra on
- * OpenAI's API and Claude Opus 5.5 on Anthropic's, each billed per token on
- * the owner's prepaid credit. They run in Flagship only, never in Custom
- * (customPicks) - and only to read, solve and judge (FLAGSHIP_PROVIDERS).
- */
+/** One provider. The examiner is a separate job, never a second solver tab. */
+export const FLAGSHIP_JUDGE: ModelChoice = { provider: "astra" };
 const FLAGSHIP_SOLVERS: Pick<Preset, "providers" | "effort" | "judge"> = {
-  providers: ["astra", "opus"],
+  providers: ["astra"],
   effort: "high",
   judge: FLAGSHIP_JUDGE,
 };
@@ -108,7 +116,7 @@ export const PRESETS: Record<Exclude<SolveMode, "custom">, Record<Tier, Preset>>
   careful: {
     // The owner's default solvers, the reading checked by the default readers
     // and reconciler first, and the cross-check (ChatGPT at high, the most
-    // reliable judge measured - AGENTS.md) once the answers are in: 7 calls.
+    // reliable judge measured - AGENTS.md) once the answers are in.
     smart: { providers: DEFAULT_SOLVERS, effort: "high", verify: true, autoCheck: true },
     // Grok 4.7 and Gemini 4 Argon read, Kimi K3 reconciles, Claude Opus
     // cross-checks once the answers are in.
@@ -127,13 +135,12 @@ export const PRESETS: Record<Exclude<SolveMode, "custom">, Record<Tier, Preset>>
       readers: [{ provider: "glm" }, { provider: "minimax" }],
       reconciler: { provider: "deepseek" },
     },
-    // Astra and Opus 5.5 read, Astra reconciles, both solve, and Opus 5.5
-    // cross-checks once the answers are in: 6 calls.
+    // Literal and engineering reads, reconciliation, solve + blind exam, final audit.
     flagship: {
       ...FLAGSHIP_SOLVERS,
       verify: true,
       autoCheck: true,
-      readers: [{ provider: "astra" }, { provider: "opus" }],
+      readers: [{ provider: "astra" }, { provider: "astra" }],
       reconciler: { provider: "astra" },
     },
   },
@@ -172,17 +179,9 @@ export const TIERS: Array<{ key: Tier; title: string; chinese: string; blurb: st
     key: "flagship",
     title: "Flagship",
     chinese: "旗艦",
-    blurb: "GPT-6.3 Astra and Claude Opus 5.5 solve, and Opus 5.5 cross-checks.",
+    blurb: "GPT-6.3 Astra only. Careful checks the solution against a separate, blind calculation. Billed per token.",
   },
 ];
-
-/**
- * What a question costs on a tier billed per token, by mode, shown under its
- * blurb: estimates for one to three pages at high (11 November 2026).
- */
-export const TIER_COST: Partial<Record<Tier, Record<Exclude<SolveMode, "custom">, string>>> = {
-  flagship: { quick: "US$0.7–2", careful: "US$2–5" },
-};
 
 /** The models a form has picked: what Custom starts from. */
 export type FormPicks = {
@@ -195,7 +194,7 @@ export type FormPicks = {
 /**
  * What Custom starts from when the student leaves a preset for it: the
  * preset's picks (the owner, 16 October 2026), with the Flagship tier's
- * models taken out - Custom never offers GPT-6.3 Astra or Claude Opus 5.5 (14
+ * models taken out - Custom never offers Astra or the retired Opus 5.5 (14
  * November 2026, the owner's call). Each one goes for the default in its
  * place: the Smart solvers when no solver is left, the default readers,
  * reconciler and judge.
@@ -222,13 +221,13 @@ export const MODES: Array<{ key: SolveMode; title: string; chinese: string; blur
     key: "careful",
     title: "Careful",
     chinese: "穩陣",
-    blurb: "Checks the reading of the question first, then three models solve, and a judge grades their answers once they are all in.",
+    blurb: "Checks the reading first. The selected models then solve independently and a judge reviews their answers.",
   },
   {
     key: "quick",
     title: "Quick",
     chinese: "快速",
-    blurb: "Three models solve straight away, without checking the reading first. Fastest - compare their answers, or tap Cross-check.",
+    blurb: "The selected models solve straight away. Compare their answers or tap Cross-check.",
   },
   {
     key: "custom",

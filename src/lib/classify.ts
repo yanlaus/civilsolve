@@ -27,13 +27,14 @@ export const CLASSIFY_WAIT_MS = 60_000;
 
 /** How a run's subject was settled, for the page to show. */
 export type SubjectOutcome =
+  | { status: "reading"; subject: SubjectKey }
   | { status: "running" }
   | { status: "picked"; subject: SubjectKey }
   | { status: "classified"; subject: SubjectKey; result: SubjectResult }
   | { status: "unknown"; message: string };
 
 export function outcomeSubject(outcome: SubjectOutcome | null): SubjectKey | undefined {
-  return outcome && (outcome.status === "picked" || outcome.status === "classified") ? outcome.subject : undefined;
+  return outcome && "subject" in outcome ? outcome.subject : undefined;
 }
 
 /** Asks the classifier, once; rejects on an error, a Stop (`signal`) or after `waitMs`. */

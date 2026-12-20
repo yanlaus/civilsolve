@@ -39,6 +39,8 @@ export function SubjectBadge({
         ? `Picked by DeepSeek${outcome.result.confidence === "low" ? " (unsure)" : ""}${
             outcome.result.reason ? ` - ${outcome.result.reason}` : ""
           }`
+        : outcome?.status === "reading"
+          ? "Selected during Astra’s reading"
         : outcome?.status === "picked"
           ? "Your pick"
           : "";

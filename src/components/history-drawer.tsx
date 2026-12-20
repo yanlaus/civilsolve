@@ -38,6 +38,7 @@ function solvedBy(entry: HistoryEntry) {
 /** What the list says about an entry's answers: the verdict, or how many there are. */
 function summaryOf(entry: HistoryEntry) {
   const keys = solvedBy(entry);
+  if (entry.verdict?.checks) return "Independent check · 獨立覆核";
   if (entry.verdict) {
     const right = entry.verdict.correct.map((key) => recordedProviderName(key, entry.solutions[key]?.variant, entry.solutions[key]?.model));
     return right.length ? `Verified: ${right.join(", ")} correct` : "Verified: none correct";
@@ -79,7 +80,8 @@ function EntryView({
   const shown = active && entry.solutions[active] ? active : keys[0];
   const solution = shown ? entry.solutions[shown] : undefined;
   const mark = (key: ProviderKey) =>
-    entry.verdict?.graded.includes(key) ? (entry.verdict.correct.includes(key) ? "correct" : "wrong") : null;
+    entry.verdict?.checks?.some(({ status }) => status === "unresolved" || status === "not_checked") ? null :
+      entry.verdict?.graded.includes(key) ? (entry.verdict.correct.includes(key) ? "correct" : "wrong") : null;
 
   return (
     <div className="space-y-4">
@@ -145,13 +147,16 @@ function EntryView({
         <div className="rounded-cs border-2 border-cs-accent bg-cs-muted px-4 py-3">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold uppercase tracking-[0.15em] text-cs-ink-3">
             <span>
-              Verified answer · 核對後答案{" "}
+              {entry.verdict.checks ? "Independent check · 獨立覆核" : "Verified answer · 核對後答案"}{" "}
               <span className="normal-case tracking-normal">
                 ({recordedProviderName(entry.verdict.judge, entry.verdict.variant, entry.verdict.model)})
               </span>
             </span>
             <PdfLink jobId={entry.verdict.jobId} problem={entry.title} />
           </div>
+          {entry.verdict.checks?.map((check, index) => (
+            <MathProse key={index} source={`**${check.part} · ${check.status.replace("_", " ")}** — ${check.evidence}`} className="text-sm" />
+          ))}
           <MathProse source={entry.verdict.finalAnswer} className="text-sm" />
           {entry.verdict.solution ? (
             <details className="group/solution mt-2 border-t border-cs-line-soft pt-2">

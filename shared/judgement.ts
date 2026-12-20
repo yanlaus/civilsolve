@@ -21,7 +21,23 @@ export const MAX_JUDGED_SOLUTIONS = SOLUTION_LETTERS.length;
 
 export type Confidence = "high" | "medium" | "low";
 
+export const CHECK_STATUSES = ["verified", "corrected", "unresolved", "not_checked"] as const;
+export type PartCheck = {
+  part: string;
+  status: (typeof CHECK_STATUSES)[number];
+  evidence: string;
+};
+
+export const CHECK_LABELS: Record<PartCheck["status"], string> = {
+  verified: "Verified · 已核實",
+  corrected: "Corrected · 已修正",
+  unresolved: "Unresolved · 待確認",
+  not_checked: "Not checked · 未核對",
+};
+
 export type JudgementResult = {
+  /** Only the single visible solution is graded in a Flagship run. */
+  checks?: PartCheck[];
   /** Zero-based indices of the solutions the judge found correct; empty for none. */
   correct: number[];
   /** The judge's own verified final answer, with units - not a copy of any solution's. */
@@ -243,6 +259,10 @@ export function parseJudgement(
  * assessment and its reasoning.
  */
 export function judgementToText(judgement: JudgementResult, count: number) {
+  if (judgement.checks) {
+    return ["Independent check", judgement.assessments[0], judgement.final_answer,
+      judgement.comparison, judgement.verified_solution].filter(Boolean).join("\n\n");
+  }
   const letter = (index: number) => SOLUTION_LETTERS[index] ?? String(index + 1);
   return [
     `Correct solutions: ${judgement.correct.map(letter).join(", ") || "none"} (confidence: ${judgement.confidence})`,

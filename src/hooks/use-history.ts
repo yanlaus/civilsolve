@@ -58,7 +58,7 @@ function finishedSignature({ runs, judgeRun, studyRuns, visual, diagrams, interp
         : "";
     }),
     judgeRun.status === "done"
-      ? `verdict:${judgeRun.judgement.final_answer.length}:${judgeRun.judgement.verified_solution?.length ?? 0}`
+      ? `verdict:${judgeRun.judgement.final_answer.length}:${judgeRun.judgement.verified_solution?.length ?? 0}:${JSON.stringify(judgeRun.judgement.checks ?? [])}`
       : "",
     ...STUDY_KINDS.map((kind) => {
       const run = studyRuns[kind];
@@ -90,6 +90,7 @@ function entryOf(source: HistorySource, runId: number, thumbnail: string | undef
     judgeRun.status === "done"
       ? {
           judge: judgeRun.judge,
+          ...(judgeRun.judgement.checks ? { checks: judgeRun.judgement.checks } : {}),
           ...(judgeRun.model ? { model: judgeRun.model } : {}),
           ...(variants.judge ? { variant: variants.judge } : {}),
           graded: judgeRun.solvers,
@@ -120,7 +121,8 @@ function entryOf(source: HistorySource, runId: number, thumbnail: string | undef
     notes: notes || current?.notes,
     interpretation: interpretation?.text || current?.interpretation,
     solutions: { ...current?.solutions, ...solutions },
-    verdict: verdict ?? current?.verdict,
+    verdict: verdict ?? (current?.verdict?.checks && solutions.astra?.jobId &&
+      current.solutions.astra?.jobId !== solutions.astra.jobId ? undefined : current?.verdict),
     study: { ...current?.study, ...study },
     visual: visual
       ? {
