@@ -173,10 +173,12 @@ export function buildTask(
       status: 400,
     };
   }
-  // The Flagship tier's models read, solve and judge, and nothing else.
+  // Enforce the same roles for direct API requests as for preset runs.
   if (!servesPurpose(providerName, kind)) {
     return {
-      error: `${PROVIDER_LABELS[providerName]} only reads questions, solves them and judges the answers. Pick another model for this.`,
+      error: providerName === "sol"
+        ? "GPT-6.2 Sol Max is available only as a solver."
+        : `${PROVIDER_LABELS[providerName]} only reads questions, solves them and judges the answers. Pick another model for this.`,
       status: 400,
     };
   }
@@ -263,7 +265,7 @@ function buildSolve(
         referenceImages: reference.images,
       },
       finalize: (rawText, { lastAttempt }) => ({
-        solution: finalizeProviderArtifact(provider, rawText, { allowIncomplete: provider !== "astra" && lastAttempt }),
+        solution: finalizeProviderArtifact(provider, rawText, { allowIncomplete: provider !== "astra" && provider !== "sol" && lastAttempt }),
       }),
     },
   };

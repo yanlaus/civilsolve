@@ -285,14 +285,16 @@ test("a region refusal is reported once without retrying or changing models", as
   assert.equal(calls, 1);
 });
 
-test("Flagship starts only in the alarm, under its wall limit, and keeps the key out of storage", async () => {
-  for (const [provider, url, answer] of [
-    ["astra", "https://api.openai.com/v1/responses", { output_text: JSON.stringify({ title: "Q1", interpreted_problem: "A beam.", assumptions: "None.", step_by_step: "**Step 1 - Reactions**", final_answer: "R_A = 50 kN", latex_body: "", diagrams: [] }) }],
-  ]) {
+test("Sol and Astra start only in the alarm, under its wall limit, and keep the key out of storage", async () => {
+  const answer = { output_text: JSON.stringify({ title: "Q1", interpreted_problem: "A beam.", assumptions: "None.", step_by_step: "**Step 1 - Reactions**", final_answer: "R_A = 50 kN", latex_body: "", diagrams: [] }) };
+  for (const provider of ["sol", "astra"]) {
     calls = 0;
-    globalThis.fetch = async (sentTo) => {
+    globalThis.fetch = async (sentTo, init) => {
       calls++;
-      assert.equal(sentTo, url);
+      assert.equal(sentTo, "https://api.openai.com/v1/responses");
+      const request = JSON.parse(init.body);
+      assert.equal(request.model, provider === "sol" ? "gpt-6.2-sol" : "gpt-6.3-astra");
+      if (provider === "sol") assert.equal(request.reasoning.effort, "max");
       return Response.json(answer);
     };
     assert.equal(taskTimeoutFor(params(provider, "solve")), ALARM_TASK_TIMEOUT_MS);

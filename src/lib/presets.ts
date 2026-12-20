@@ -31,22 +31,6 @@ export type SolveMode = "careful" | "quick" | "custom";
  */
 export type Tier = "smart" | "expert" | "china" | "flagship";
 
-/** Keep the paid extra solve separate from the preset's core models. It
- * must never become a standalone Flagship run when the core is unavailable. */
-export function solverSelection(
-  mode: SolveMode,
-  tier: Tier,
-  base: ProviderKey[],
-  includeAstra = true,
-  astraAvailable = true,
-) {
-  const offered = mode !== "custom" && (tier === "smart" || tier === "expert");
-  const available = offered && astraAvailable && base.length > 0 && !base.includes("astra");
-  const checked = available && includeAstra;
-  const providers: ProviderKey[] = checked ? [...base, "astra"] : base;
-  return { offered, available, checked, providers };
-}
-
 export type Preset = {
   /** The solvers, in picker order. */
   providers: ProviderKey[];
@@ -72,15 +56,10 @@ export type Preset = {
 /** Expert's judge (the owner's pick): it grades the answers, it does not write one. */
 export const EXPERT_JUDGE: ModelChoice = { provider: "claude", variant: "opus" };
 
-/**
- * Expert's solvers, the owner's picks of 16 October 2026: Kimi K3, Gemini 4
- * Argon and Grok 4.7, all three on the OpenCode Go subscription. The
- * optional Astra solve is billed separately. Each Go model has its own allowance
- * (about 490, 1,060 and 845 requests), and Grok is slow (236 s on the pipe
- * bifurcation; once nothing for 280 s).
- */
+/** Only the two multi-model presets include Sol. Its own route forces Max. */
+const SMART_SOLVERS: ProviderKey[] = [...DEFAULT_SOLVERS, "sol"];
 const EXPERT_SOLVERS: Pick<Preset, "providers" | "variants" | "effort" | "judge"> = {
-  providers: ["kimi", "gemini", "grok"],
+  providers: ["kimi", "gemini", "grok", "sol"],
   variants: { kimi: "k3", gemini: "argon" },
   effort: "high",
   judge: EXPERT_JUDGE,
@@ -117,7 +96,7 @@ export const PRESETS: Record<Exclude<SolveMode, "custom">, Record<Tier, Preset>>
     // The owner's default solvers, the reading checked by the default readers
     // and reconciler first, and the cross-check (ChatGPT at high, the most
     // reliable judge measured - AGENTS.md) once the answers are in.
-    smart: { providers: DEFAULT_SOLVERS, effort: "high", verify: true, autoCheck: true },
+    smart: { providers: SMART_SOLVERS, effort: "high", verify: true, autoCheck: true },
     // Grok 4.7 and Gemini 4 Argon read, Kimi K3 reconciles, Claude Opus
     // cross-checks once the answers are in.
     expert: {
@@ -145,11 +124,7 @@ export const PRESETS: Record<Exclude<SolveMode, "custom">, Record<Tier, Preset>>
     },
   },
   quick: {
-    // Three solvers and nothing else: Muse and Claude Haiku on the
-    // OpenCode Go subscription (Haiku in DeepSeek's place since 17 October
-    // 2026), and Gemini (4 Hydrogen since 14 November 2026, 3.8 Flash
-    // before) on the Vertex AI prepaid credit.
-    smart: { providers: DEFAULT_SOLVERS, effort: "high", verify: false, autoCheck: false },
+    smart: { providers: SMART_SOLVERS, effort: "high", verify: false, autoCheck: false },
     expert: { ...EXPERT_SOLVERS, verify: false, autoCheck: false },
     china: { ...CHINA_SOLVERS, verify: false, autoCheck: false },
     flagship: { ...FLAGSHIP_SOLVERS, verify: false, autoCheck: false },
@@ -161,13 +136,13 @@ export const TIERS: Array<{ key: Tier; title: string; chinese: string; blurb: st
     key: "smart",
     title: "Smart",
     chinese: "精明",
-    blurb: "Light, fast models - the usual choice.",
+    blurb: "Muse Ember, Gemini 4 Hydrogen, Claude Haiku and GPT-6.2 Sol Max solve together.",
   },
   {
     key: "expert",
     title: "Expert",
     chinese: "專家",
-    blurb: "Kimi K3 (Max), Gemini 4 Argon and Grok 4.7, and Claude Opus to cross-check. Slower, and uses much more credit.",
+    blurb: "Kimi K3 (Max), Gemini 4 Argon, Grok 4.7 and GPT-6.2 Sol Max solve. Claude Opus handles the cross-check.",
   },
   {
     key: "china",
@@ -191,25 +166,19 @@ export type FormPicks = {
   judge: ModelChoice;
 };
 
-/**
- * What Custom starts from when the student leaves a preset for it: the
- * preset's picks (the owner, 16 October 2026), with the Flagship tier's
- * models taken out - Custom never offers Astra or the retired Opus 5.5 (14
- * November 2026, the owner's call). Each one goes for the default in its
- * place: the Smart solvers when no solver is left, the default readers,
- * reconciler and judge.
- */
+/** Keep the preset's regular choices and exclude the prepaid OpenAI models
+ * and retired Opus. China keeps its own picks as before. */
 export function customPicks(picks: FormPicks): FormPicks {
-  const flagship = (choice: ModelChoice) => FLAGSHIP_PROVIDERS.has(choice.provider);
-  const providers = picks.providers.filter((key) => !FLAGSHIP_PROVIDERS.has(key));
+  const excluded = (provider: ProviderKey) => provider === "sol" || FLAGSHIP_PROVIDERS.has(provider);
+  const providers = picks.providers.filter((key) => !excluded(key));
   return {
     providers: providers.length ? providers : [...DEFAULT_SOLVERS],
     readers: [
-      flagship(picks.readers[0]) ? DEFAULT_INTERPRETERS[0] : picks.readers[0],
-      flagship(picks.readers[1]) ? DEFAULT_INTERPRETERS[1] : picks.readers[1],
+      excluded(picks.readers[0].provider) ? DEFAULT_INTERPRETERS[0] : picks.readers[0],
+      excluded(picks.readers[1].provider) ? DEFAULT_INTERPRETERS[1] : picks.readers[1],
     ],
-    reconciler: flagship(picks.reconciler) ? DEFAULT_VERIFIER : picks.reconciler,
-    judge: flagship(picks.judge) ? DEFAULT_JUDGE : picks.judge,
+    reconciler: excluded(picks.reconciler.provider) ? DEFAULT_VERIFIER : picks.reconciler,
+    judge: excluded(picks.judge.provider) ? DEFAULT_JUDGE : picks.judge,
   };
 }
 

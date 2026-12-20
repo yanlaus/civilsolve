@@ -82,7 +82,7 @@ export type WorkerEnv = {
    * Vertex stops answering (BACKUP_CHANNELS).
    */
   GOOGLE_BACKUP_API_KEY?: string;
-  /** Prepaid GPT-6.3 Astra for Flagship and the optional Smart/Expert solver. */
+  /** Prepaid GPT-6.3 Astra for Flagship and GPT-6.2 Sol for Smart/Expert. */
   OPENAI_API_KEY?: string;
 
   // Everything below is an optional override. The production values are the
@@ -285,6 +285,17 @@ const POE_SPEC = {
   urlVar: "POE_BASE_URL" as const,
   defaultUrl: "https://api.poe.com/v1",
 };
+
+const OPENAI_SPEC = {
+  dialect: "responses",
+  keyVar: "OPENAI_API_KEY",
+  urlVar: "OPENAI_BASE_URL",
+  defaultUrl: "https://api.openai.com/v1",
+  pathSuffix: "/responses",
+  timeoutMs: LONG_THINKING_TIMEOUT_MS,
+  region: "wnam",
+  startInAlarm: true,
+} as const;
 
 const OPENCODE_SPEC = {
   keyVar: "OPENCODE_API_KEY" as const,
@@ -606,19 +617,21 @@ const ROUTES: Record<ProviderKey, Partial<Record<ChannelKey, RouteSpec>>> = {
       timeoutMs: LONG_THINKING_TIMEOUT_MS,
     },
   },
+  // Sol supports a literal "max" on Responses. Only its solve uses that effort.
+  sol: {
+    openai: {
+      ...OPENAI_SPEC,
+      defaultModel: "gpt-6.2-sol",
+      effort: { kind: "enum", values: { max: "max" } },
+      forceEffort: "max",
+    },
+  },
   // Flagship stays pinned to a single model and account, including its blind exam.
   astra: {
     openai: {
-      dialect: "responses",
-      keyVar: "OPENAI_API_KEY",
-      urlVar: "OPENAI_BASE_URL",
-      defaultUrl: "https://api.openai.com/v1",
-      pathSuffix: "/responses",
+      ...OPENAI_SPEC,
       defaultModel: "gpt-6.3-astra",
       effort: OFFICIAL_EFFORT,
-      timeoutMs: LONG_THINKING_TIMEOUT_MS,
-      region: "wnam",
-      startInAlarm: true,
     },
   },
   // The old provider key is still readable in history. No live route or secret.
@@ -647,6 +660,7 @@ const DEFAULT_CHANNELS: Record<ProviderKey, ChannelKey[]> = {
   haiku: ["opencode"],
   qwen: ["opencode"],
   glm: ["opencode"],
+  sol: ["openai"],
   astra: ["openai"],
   opus: ["anthropic"],
 };

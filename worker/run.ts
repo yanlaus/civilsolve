@@ -626,7 +626,7 @@ export async function runTask(
           // 25 September 2026). One retry, from the transient budget; the
           // safety timeout still bounds the whole task.
           const unusable = toError(error);
-          if (provider !== "astra" && transientRetries < MAX_TRANSIENT_RETRIES) {
+          if (route.channel !== "openai" && transientRetries < MAX_TRANSIENT_RETRIES) {
             transientRetries += 1;
             await write({ type: "status", message: `${unusable.message} Retrying...` });
             continue;
@@ -638,9 +638,9 @@ export async function runTask(
         pending = "";
         lastError = toError(error);
 
-        // A paid Flagship stage gets one upstream request. Only an explicit
+        // A prepaid OpenAI stage gets one upstream request. Only an explicit
         // user retry may spend another call, even for a dropped stream.
-        if (abort.signal.aborted || provider === "astra") break;
+        if (abort.signal.aborted || route.channel === "openai") break;
 
         // A stream that ended early with some answer text. If the task can
         // make a solution of the prefix, that is the answer - a truncated one,

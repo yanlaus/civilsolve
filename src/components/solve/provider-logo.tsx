@@ -21,6 +21,7 @@ import type { ProviderKey } from "../../../shared/providers";
 // Drawn as <img> so the gradient ids inside the files cannot clash.
 const LOGOS: Record<ProviderKey, string> = {
   chatgpt,
+  sol: chatgpt,
   astra: chatgpt,
   claude,
   haiku: claude,

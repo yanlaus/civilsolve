@@ -62,7 +62,6 @@ import {
   forgetSavedMode,
   MODES,
   PRESETS,
-  solverSelection,
   TIERS,
   type Preset,
   type SolveMode,
@@ -161,7 +160,7 @@ const SOLVER_OPTIONS = PROVIDER_OPTIONS.filter((option) => SOLVER_KEYS.includes(
  * offer (customPicks in lib/presets.ts).
  */
 function customChoice(choice: ModelChoice) {
-  return FLAGSHIP_PROVIDERS.has(choice.provider) ? undefined : choice;
+  return choice.provider === "sol" || FLAGSHIP_PROVIDERS.has(choice.provider) ? undefined : choice;
 }
 
 /** The interpretation pass's three models: first reader, second reader, reconciler. */
@@ -248,7 +247,6 @@ export function UploadForm({
   // Auto for every new question: a subject left picked would send the next
   // question - perhaps another course's - the wrong guide.
   const [subject, setSubject] = useState<SubjectChoice>("auto");
-  const [includeAstra, setIncludeAstra] = useState(true);
   // A saved question's lecture notes, sent again as they were, and - while
   // the student picks how to solve it again - where it came from: a History
   // entry's title, or none for the question on the page.
@@ -272,7 +270,6 @@ export function UploadForm({
       });
     });
     setNotes(prefill.notes);
-    setIncludeAstra(true);
     setLectureFiles([]);
     setSavedReference(prefill.reference ?? null);
     setAgain({ title: prefill.title });
@@ -300,13 +297,10 @@ export function UploadForm({
   // (Gemini: Flash).
   const [variants, setVariants] = useState<Partial<Record<ProviderKey, ModelVariant>>>(DEFAULT_VARIANTS);
   const [effort, setEffort] = useState<EffortKey>(() => presetOf(DEFAULT_MODE, DEFAULT_TIER)?.effort ?? "high");
-  const [baseProviders, setBaseProviders] = useState<ProviderKey[]>(
+  const [selectedProviders, setSelectedProviders] = useState<ProviderKey[]>(
     () => presetOf(DEFAULT_MODE, DEFAULT_TIER)?.providers ?? DEFAULT_SOLVERS,
   );
-  const astraOption = solverSelection(
-    mode, tier, baseProviders, includeAstra, !providerStatus || Boolean(providerStatus.astra?.configured),
-  );
-  const selectedProviders = astraOption.providers;
+  const solPreset = mode !== "custom" && PRESETS[mode][tier].providers.includes("sol");
   // The cross-check, run by itself once the solutions are in (3 October
   // 2026; until then it was started from the solutions only).
   const [autoCheckEnabled, setAutoCheckEnabled] = useState(() => presetOf(DEFAULT_MODE, DEFAULT_TIER)?.autoCheck ?? false);
@@ -327,7 +321,7 @@ export function UploadForm({
   // ones that do not.
   useEffect(() => {
     if (!providerStatus || flagship) return;
-    setBaseProviders((current) => {
+    setSelectedProviders((current) => {
       const configured = current.filter((key) => modelStatus(providerStatus[key], variants[key])?.configured);
       if (configured.length) return configured;
       const firstConfigured = SOLVER_KEYS.find((key) => modelStatus(providerStatus[key], variants[key])?.configured);
@@ -348,7 +342,7 @@ export function UploadForm({
   // the highest floor among them rules, and it is shown here instead of
   // letting the user pick a level that is silently raised: ChatGPT floors at
   // "high".
-  // A fixed-effort solver (K3) runs independently. It must not raise the
+  // Fixed-effort solvers (K3 and Sol) run independently. They must not raise the
   // thinking level of the other selected solvers, especially in Expert.
   const independent = (key: ProviderKey) =>
     selectedProviders.length > 1 && Boolean(modelStatus(providerStatus?.[key], variants[key])?.forcedEffort);
@@ -410,8 +404,7 @@ export function UploadForm({
   /** Fills in every setting from a preset - its own defaults for the rest. */
   function applyPreset(preset: Preset) {
     const presetVariants = { ...DEFAULT_VARIANTS, ...preset.variants };
-    setIncludeAstra(true);
-    setBaseProviders(preset.providers.filter((provider) => provider === "astra" || isAvailable(provider, presetVariants[provider])));
+    setSelectedProviders(preset.providers.filter((provider) => provider === "astra" || isAvailable(provider, presetVariants[provider])));
     setEffort(preset.effort);
     setVerifyEnabled(preset.verify);
     setInterpreterA(preset.readers?.[0] ?? DEFAULT_INTERPRETERS[0]);
@@ -450,7 +443,7 @@ export function UploadForm({
         reconciler: verifier,
         judge: autoJudge,
       });
-      setBaseProviders(picks.providers);
+      setSelectedProviders(picks.providers);
       setInterpreterA(picks.readers[0]);
       setInterpreterB(picks.readers[1]);
       setVerifier(picks.reconciler);
@@ -494,7 +487,7 @@ export function UploadForm({
     mode === "custom"
       ? []
       : PRESETS[mode][tier].providers.filter(
-          (key) => (FLAGSHIP_PROVIDERS.has(key) || TIER_ONLY_PROVIDERS.has(key)) && !isAvailable(key),
+          (key) => key !== "sol" && TIER_ONLY_PROVIDERS.has(key) && !isAvailable(key),
         );
   const tierTitle = TIERS.find((option) => option.key === tier)?.title ?? tier;
 
@@ -666,7 +659,7 @@ export function UploadForm({
 
   // Keeps picker order, which is also the order the judge sees solutions in.
   function toggleProvider(provider: ProviderKey) {
-    setBaseProviders((current) =>
+    setSelectedProviders((current) =>
       current.includes(provider)
         ? current.filter((key) => key !== provider)
         : PROVIDER_KEYS.filter((key) => key === provider || current.includes(key)),
@@ -706,12 +699,11 @@ export function UploadForm({
   const bannerError =
     error || fileError || pageConfigError || verifyConfigError || solverConfigError;
 
-  /** New questions start with the default Astra option for the current preset. */
+  /** Clear the question while keeping the current preset. */
   function newQuestion() {
     setQueuedFiles([]);
     setNotes("");
     setSubject("auto");
-    setIncludeAstra(true);
     setFileError("");
     setSavedReference(null);
     setAgain(null);
@@ -1215,29 +1207,10 @@ export function UploadForm({
             ) : null}
           </p>
         ) : null}
-        {astraOption.offered ? (
-          <label className="mt-3 flex cursor-pointer items-start gap-2.5 rounded-cs border border-cs-line-soft bg-cs-surface px-4 py-3 text-sm">
-            <input
-              type="checkbox"
-              checked={astraOption.checked}
-              disabled={!astraOption.available}
-              onChange={(event) => setIncludeAstra(event.target.checked)}
-              aria-labelledby="astra-solver-label"
-              aria-describedby="astra-solver-cost"
-              className="mt-0.5 h-4 w-4 shrink-0 accent-cs-accent"
-            />
-            <span>
-              <span id="astra-solver-label" className="flex flex-wrap gap-x-2 font-semibold text-cs-ink">
-                <span>Include flagship model as a solver</span>
-                <span>加入旗艦模型解題</span>
-              </span>
-              <span id="astra-solver-cost" className="mt-1 block text-xs text-cs-ink-2">
-                {astraOption.available
-                  ? "GPT-6.3 Astra · +1 OpenAI call · 按 token 收費"
-                  : "GPT-6.3 Astra is unavailable for this run. · 這次未能加入 GPT-6.3 Astra。"}
-              </span>
-            </span>
-          </label>
+        {solPreset && !isAvailable("sol") ? (
+          <p className="mt-2 text-xs text-cs-ink-2">
+            GPT-6.2 Sol Max is unavailable. The remaining solvers will run. · 其餘模型會照常解題。
+          </p>
         ) : null}
         {mode !== "custom" ? (
           // What the preset will run, stage by stage with the models' logos,
@@ -1261,9 +1234,9 @@ export function UploadForm({
           </div>
         ) : null}
         <p className="mt-2 text-xs text-cs-ink-3">
-          {astraOption.offered ? "Read, Solve & Check · " : "This run makes "}{callCount} model call{callCount === 1 ? "" : "s"} · 呢次會用 {callCount} 個 model call
+          {solPreset ? "Read, Solve & Check · " : "This run makes "}{callCount} model call{callCount === 1 ? "" : "s"} · 呢次會用 {callCount} 個 model call
           {autoCheckOn ? "" : flagship ? " · optional check +2 · 額外核對再加 2 個" : " · cross-check +1 if you tap it · 核對答案再加 1 個"}
-          {astraOption.offered && (
+          {solPreset && (
             <span className="mt-1 block">Auto subject detection and answer comparison are counted separately. · 自動分科及答案比較另計。</span>
           )}
         </p>
@@ -1288,7 +1261,7 @@ export function UploadForm({
                 ...PROVIDER_OPTIONS.filter(
                   (option) =>
                     !SOLVER_KEYS.includes(option.key) &&
-                    !FLAGSHIP_PROVIDERS.has(option.key) &&
+                    option.key !== "sol" && !FLAGSHIP_PROVIDERS.has(option.key) &&
                     isSolverKey(option.key) &&
                     selectedProviders.includes(option.key),
                 ),

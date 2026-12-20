@@ -332,7 +332,7 @@ async function errorMessage(response: Response) {
  * server's) to convert them.
  */
 export type JobHandle = {
-  /** A paid Flagship job may reconnect via GET but must never POST twice. */
+  /** A prepaid OpenAI job may reconnect via GET but must never POST twice. */
   sentOnce?: boolean;
   id: string | null;
   connections: number;
@@ -412,8 +412,8 @@ export async function openTaskStream(
   if (body === null) {
     throw new Error("This result is no longer available - results are kept for 24 hours.");
   }
-  if (handle.sentOnce) throw new Error("The Astra job could not be recovered. Retry manually to avoid duplicate charges.");
-  if (url.endsWith("/astra")) handle.sentOnce = true;
+  if (handle.sentOnce) throw new Error("The OpenAI job could not be recovered. Retry manually to avoid duplicate charges.");
+  if (url.endsWith("/astra") || url.endsWith("/sol")) handle.sentOnce = true;
   return fetchSseStream(url, body, signal);
 }
 

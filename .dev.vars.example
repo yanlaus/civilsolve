@@ -46,8 +46,8 @@ GOOGLE_BACKUP_API_KEY=
 # GOOGLE_BASE_URL=https://aiplatform.googleapis.com/v1/projects/<project number>/locations/global/publishers/google
 # GOOGLE_BACKUP_BASE_URL=https://aiplatform.googleapis.com/v1/projects/<backup project number>/locations/global/publishers/google
 
-# GPT-6.3 Astra uses prepaid credit for Flagship and the Smart/Expert solver option.
-# Leave blank to disable the tier. https://platform.openai.com/api-keys
+# GPT-6.2 Sol Max solves in Smart and Expert. GPT-6.3 Astra runs Flagship.
+# Both use prepaid OpenAI credit. https://platform.openai.com/api-keys
 OPENAI_API_KEY=
 
 # --- Optional local overrides ----------------------------------------------

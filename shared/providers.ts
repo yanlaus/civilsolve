@@ -30,6 +30,7 @@ export type ProviderKey =
   | "haiku"
   | "qwen"
   | "glm"
+  | "sol"
   | "astra"
   | "opus";
 
@@ -58,7 +59,8 @@ export const PROVIDER_KEYS: ProviderKey[] = [
   // reader and judge lists (TIER_ONLY_PROVIDERS).
   "qwen",
   "glm",
-  // Flagship, plus Astra as an optional Smart/Expert solver. Opus is historical.
+  // Sol solves only in Smart and Expert. Astra is reserved for Flagship.
+  "sol",
   "astra",
   "opus",
 ];
@@ -87,9 +89,8 @@ export const REVIEW_ONLY_PROVIDERS: ReadonlySet<ProviderKey> = new Set<ProviderK
 export const LEGACY_PROVIDERS: ReadonlySet<ProviderKey> = new Set<ProviderKey>(["haiku"]);
 
 /**
- * Providers only one tier runs: the China tier's (17 October 2026, the
- * owner's call) - Qwen3.7 Plus solves and GLM-5.3-Flash reads there - and
- * GPT-6.3 Astra in Flagship or as a Smart/Expert solver. Keep retired Opus excluded too.
+ * Preset models include Qwen and GLM for China, Sol for Smart and Expert,
+ * and Astra for Flagship. Keep retired Opus excluded too.
  * None has a solver card or a place in the reader and judge lists, and a
  * list a run's own pick is missing from adds it (choicesWith). Custom shows
  * a China model only while a China preset left it picked; it never offers
@@ -97,7 +98,7 @@ export const LEGACY_PROVIDERS: ReadonlySet<ProviderKey> = new Set<ProviderKey>([
  * src/lib/presets.ts) - Custom offered them on 13 November 2026 only, and
  * the owner took that back the next day.
  */
-export const TIER_ONLY_PROVIDERS: ReadonlySet<ProviderKey> = new Set<ProviderKey>(["qwen", "glm", "astra", "opus"]);
+export const TIER_ONLY_PROVIDERS: ReadonlySet<ProviderKey> = new Set<ProviderKey>(["qwen", "glm", "sol", "astra", "opus"]);
 
 /**
  * What a model can be asked to do: read the question (the interpretation
@@ -115,6 +116,7 @@ const FLAGSHIP_PURPOSES: ReadonlySet<ModelPurpose> = new Set<ModelPurpose>(["int
 
 /** Whether a provider may be asked for this purpose. */
 export function servesPurpose(provider: ProviderKey, purpose: ModelPurpose) {
+  if (provider === "sol") return purpose === "solve";
   return provider !== "opus" && (!FLAGSHIP_PROVIDERS.has(provider) || FLAGSHIP_PURPOSES.has(purpose));
 }
 
@@ -140,6 +142,7 @@ export const PROVIDER_LABELS: Record<ProviderKey, string> = {
   haiku: "Claude Haiku",
   qwen: "Qwen",
   glm: "GLM",
+  sol: "GPT-6.2 Sol Max",
   astra: "GPT-6.3 Astra",
   opus: "Claude Opus 5.5",
 };
@@ -279,10 +282,11 @@ export const CHINA_PROVIDERS: ReadonlySet<ProviderKey> = new Set<ProviderKey>([
  * Grok is the heaviest draw per solve on the owner's OpenCode Go plan after
  * Gemini 4 Argon ($4 / $20 per 1M tokens to Grok's $2 / $6, about 1,060
  * requests a month on its own cap - October 2026) and Kimi K3 ($3 / $15,
- * compared with $2 / $10 for K3.1 Pro). Flagship uses prepaid OpenAI credit.
+ * compared with $2 / $10 for K3.1 Pro). Sol and Astra use prepaid OpenAI credit.
  */
 export const HIGHER_CREDIT_PROVIDERS: ReadonlySet<ProviderKey> = new Set<ProviderKey>([
   "grok",
+  "sol",
   "astra",
   "opus",
 ]);

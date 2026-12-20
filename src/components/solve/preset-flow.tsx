@@ -92,6 +92,10 @@ export function PresetFlow({
   /** Who a tapped cross-check goes to, shown when there is no judge set (Expert: Claude Opus). */
   tapJudge?: ModelChoice;
 }) {
+  const fixed = solvers.filter(({ provider, variant }) => provider === "sol" || (provider === "kimi" && variant === "k3"));
+  const levels = fixed.length && solvers.some(({ provider }) => provider === "sol")
+    ? [fixed.length < solvers.length ? effortLabel : "", `${fixed.map(({ provider }) => provider === "sol" ? "Sol" : "K3").join(" & ")} Max`].filter(Boolean).join(" · ")
+    : effortLabel;
   return (
     <ol className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:gap-x-3" aria-label="What this run does">
       <Stage icon={BookOpen} label="Read" chinese="讀題" off={!readers}>
@@ -115,11 +119,11 @@ export function PresetFlow({
           <span className="text-xs text-cs-ink-3">No solver available</span>
         )}
         <span
-          title={`${effortLabel} thinking`}
+          title={`${levels} thinking`}
           className="inline-flex items-center gap-1 rounded-full border border-cs-line-soft bg-cs-muted px-2 py-1 text-xs font-semibold text-cs-ink-2"
         >
           <Brain className="h-3.5 w-3.5 text-cs-accent" aria-hidden="true" />
-          {effortLabel}
+          {levels}
           <span className="sr-only"> thinking</span>
         </span>
       </Stage>
