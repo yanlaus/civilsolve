@@ -1,17 +1,15 @@
 // What a Careful or Quick run will do, drawn as its stages with the models'
 // logos (the owner asked for icons instead of a line of names, 3 October
 // 2026): read the question (two readers, then the reconciler), solve, then
-// cross-check. Each logo carries its model's name as a tooltip and for
-// screen readers. A stage the run leaves out is still drawn, greyed and
-// marked "Skipped" (Quick reads and checks nothing - the owner wanted the
-// same three stages there too).
+// cross-check. Smart and Expert label each logo by role. A skipped
+// stage stays visible so the two modes can be compared.
 
 import { ArrowRight, BookOpen, Brain, Calculator, Minus, Scale } from "lucide-react";
 import { providerDisplayName, type ModelChoice } from "../../../shared/providers";
 import { ProviderLogo } from "./provider-logo";
 
-function Model({ choice }: { choice: ModelChoice }) {
-  const name = providerDisplayName(choice.provider, choice.variant);
+function Model({ choice, label }: { choice: ModelChoice; label?: string }) {
+  const name = label ?? providerDisplayName(choice.provider, choice.variant);
   return (
     <span
       title={name}
@@ -79,6 +77,7 @@ export function PresetFlow({
   reconciler,
   solvers,
   effortLabel,
+  simple,
   judge,
   tapJudge,
 }: {
@@ -87,17 +86,14 @@ export function PresetFlow({
   reconciler: ModelChoice;
   solvers: ModelChoice[];
   effortLabel: string;
+  /** Show the steps and when they run, without model names or thinking levels. */
+  simple: boolean;
   /** The cross-check's judge, or null when there is none. */
   judge: ModelChoice | null;
   /** Who a tapped cross-check goes to, shown when there is no judge set (Expert: Claude Opus). */
   tapJudge?: ModelChoice;
 }) {
-  const fixed = solvers.flatMap(({ provider, variant }) => {
-    if (provider === "sol") return ["Sol xHigh"];
-    if (provider === "kimi" && variant === "k3") return ["K3 Max"];
-    return [];
-  });
-  const levels = [fixed.length < solvers.length ? effortLabel : "", ...fixed].filter(Boolean).join(" · ") || effortLabel;
+  const checker = judge ?? tapJudge;
   return (
     <ol className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:gap-x-3" aria-label="What this run does">
       <Stage icon={BookOpen} label="Read" chinese="讀題" off={!readers}>
@@ -105,46 +101,47 @@ export function PresetFlow({
           <span className="text-xs text-cs-ink-2">Text + diagram → reconcile · 3</span>
         ) : readers ? (
           <>
-            <Model choice={readers[0]} />
-            <Model choice={readers[1]} />
+            <Model choice={readers[0]} label={simple ? "First reader" : undefined} />
+            <Model choice={readers[1]} label={simple ? "Second reader" : undefined} />
             <ArrowRight className="h-3.5 w-3.5 text-cs-ink-3" aria-hidden="true" />
             <span className="sr-only">then reconciled by</span>
-            <Model choice={reconciler} />
+            <Model choice={reconciler} label={simple ? "Reading check" : undefined} />
           </>
         ) : null}
       </Stage>
       <Step />
       <Stage icon={Calculator} label="Solve" chinese="解題">
         {solvers.length ? (
-          solvers.map((choice) => <Model key={choice.provider} choice={choice} />)
+          solvers.map((choice, index) => (
+            <Model key={choice.provider} choice={choice} label={simple ? `Solver ${index + 1}` : undefined} />
+          ))
         ) : (
           <span className="text-xs text-cs-ink-3">No solver available</span>
         )}
-        <span
-          title={`${levels} thinking`}
-          className="inline-flex items-center gap-1 rounded-full border border-cs-line-soft bg-cs-muted px-2 py-1 text-xs font-semibold text-cs-ink-2"
-        >
-          <Brain className="h-3.5 w-3.5 text-cs-accent" aria-hidden="true" />
-          {levels}
-          <span className="sr-only"> thinking</span>
-        </span>
+        {!simple && (
+          <span
+            title={`${effortLabel} thinking`}
+            className="inline-flex items-center gap-1 rounded-full border border-cs-line-soft bg-cs-muted px-2 py-1 text-xs font-semibold text-cs-ink-2"
+          >
+            <Brain className="h-3.5 w-3.5 text-cs-accent" aria-hidden="true" />
+            {effortLabel}
+            <span className="sr-only"> thinking</span>
+          </span>
+        )}
       </Stage>
       <Step />
       {/* Without a judge set, the cross-check is still there - on a tap. */}
       <Stage icon={Scale} label="Check" chinese="核對" off={!judge && !tapJudge} offLabel="When you tap it · 撳先做">
         {tapJudge?.provider === "astra" ? (
           <span className="text-xs text-cs-ink-2">Blind exam → verdict · {judge ? "2" : "optional +2"}</span>
-        ) : tapJudge?.provider === "sol" ? (
+        ) : checker ? (
           <>
-            <Model choice={tapJudge} />
-            <span className="text-xs text-cs-ink-2">Sol Max{judge ? "" : " · When you tap it · 撳先做"}</span>
-          </>
-        ) : judge ? (
-          <Model choice={judge} />
-        ) : tapJudge ? (
-          <>
-            <Model choice={tapJudge} />
-            <span className="text-xs text-cs-ink-3">When you tap it · 撳先做</span>
+            <Model choice={checker} label={simple ? "Answer check" : undefined} />
+            {simple ? (
+              <span className="text-xs text-cs-ink-2">{judge ? "Automatic · 自動核對" : "On request · 手動核對"}</span>
+            ) : !judge ? (
+              <span className="text-xs text-cs-ink-3">When you tap it · 撳先做</span>
+            ) : null}
           </>
         ) : null}
       </Stage>

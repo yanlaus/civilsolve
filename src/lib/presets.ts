@@ -139,13 +139,13 @@ export const TIERS: Array<{ key: Tier; title: string; chinese: string; blurb: st
     key: "smart",
     title: "Smart",
     chinese: "精明",
-    blurb: "Muse Ember, Gemini 4 Hydrogen, Claude Haiku and GPT-6.2 Sol xHigh solve together.",
+    blurb: "For everyday practice. · 適合日常練習。",
   },
   {
     key: "expert",
     title: "Expert",
     chinese: "專家",
-    blurb: "Kimi K3 (Max), Gemini 4 Argon, Grok 4.7 and GPT-6.2 Sol xHigh solve. Claude Opus handles the cross-check.",
+    blurb: "For more complex questions. · 適合較複雜的題目。",
   },
   {
     key: "china",

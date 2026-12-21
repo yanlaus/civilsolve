@@ -1200,8 +1200,7 @@ export function UploadForm({
               // The credit badges' fixed orange (CLAUDE.md).
               <span className="mt-1 flex items-start gap-1 font-semibold text-[#b35c1e]">
                 <Flame className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                Uses more credit and takes longer: Gemini 4 Argon, Kimi K3 and Grok 4.7 have small monthly
-                allowances; the cross-check uses Claude Opus. · 用多啲額度、慢啲。
+                Uses more credit and may take longer. · 用量較高，可能需時較長。
               </span>
             ) : null}
             {flagship ? (
@@ -1214,8 +1213,8 @@ export function UploadForm({
         ) : null}
         {solPreset && !isAvailable("sol") ? (
           <p className="mt-2 text-xs text-cs-ink-2">
-            GPT-6.2 Sol is unavailable. The remaining solvers will run. · 其餘模型會照常解題。
-            {tier === "smart" && " ChatGPT will handle the cross-check. · 由 ChatGPT 核對答案。"}
+            One solver is unavailable. The others will continue. · 其中一個模型暫時無法解題，其餘會照常運作。
+            {tier === "smart" && " A backup will check the answers. · 改用後備模型核對答案。"}
           </p>
         ) : null}
         {mode !== "custom" ? (
@@ -1223,6 +1222,7 @@ export function UploadForm({
           // and the way into the details.
           <div className="mt-3 flex flex-wrap items-end justify-between gap-x-4 gap-y-3 rounded-cs border border-cs-line-soft bg-cs-surface px-4 py-3">
             <PresetFlow
+              simple={solPreset}
               readers={verifyEnabled ? [interpreterA, interpreterB] : null}
               reconciler={verifier}
               solvers={selectedProviders.map((key) => ({ provider: key, variant: variants[key] }))}
