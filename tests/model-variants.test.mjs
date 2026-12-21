@@ -31,7 +31,7 @@ test("Muse replaces standalone Haiku in both presets and remains an alarm solver
   assert.equal(app.resolveRoute(task.params.provider, env, task.params.routeOverride).startInAlarm, true);
 });
 
-test("Smart and Expert always include Sol Max as a fourth solver without changing the other roles", () => {
+test("Smart and Expert solve at Sol xHigh and only Smart judges at Sol Max", () => {
   for (const mode of ["quick", "careful"]) {
     for (const tier of ["smart", "expert"]) {
       const preset = app.PRESETS[mode][tier];
@@ -43,33 +43,58 @@ test("Smart and Expert always include Sol Max as a fourth solver without changin
       const roles = [
         ...(preset.readers ?? app.DEFAULT_INTERPRETERS),
         preset.reconciler ?? app.DEFAULT_VERIFIER,
-        preset.judge ?? app.DEFAULT_JUDGE,
         app.DEFAULT_ALIGNER, app.DEFAULT_CLASSIFIER,
       ];
       assert.ok(roles.every(choice => !["sol", "astra"].includes(choice.provider)));
-      assert.equal(app.choiceKey(preset.judge ?? app.DEFAULT_JUDGE), tier === "smart" ? "chatgpt" : "claude:opus");
+      assert.equal(preset.variants.sol, "xhigh");
+      assert.equal(app.choiceKey(preset.judge), tier === "smart" ? "sol:max" : "claude:opus");
+      const judges = app.choicesWith(preset.judge, () => true, "judge").map(app.choiceKey);
+      assert.equal(judges.includes("sol:max"), tier === "smart");
+      assert.ok(!judges.includes("sol:xhigh"));
+      assert.ok(judges.includes("chatgpt"));
     }
     for (const tier of ["china", "flagship"]) assert.ok(!app.PRESETS[mode][tier].providers.includes("sol"));
   }
 });
 
-test("Sol is pinned to OpenAI max and is rejected in every other task role", () => {
+test("Sol pins its OpenAI effort by role and rejects other tasks and swapped variants", () => {
   const config = { OPENAI_API_KEY: "fake-key", SOL_CHANNEL: "poe", OPENAI_SOL_MODEL: "wrong" };
   const status = app.routeStatus("sol", config);
   assert.equal(status.channel, "openai");
   assert.equal(status.model, "gpt-6.2-sol");
-  assert.equal(status.forcedEffort, "max");
-  assert.equal(app.providerDisplayName("sol"), "GPT-6.2 Sol Max");
+  assert.equal(status.forcedEffort, "high");
+  assert.equal(app.providerDisplayName("sol"), "GPT-6.2 Sol xHigh");
+  assert.equal(app.recordedProviderName("sol", undefined, status.model), "GPT-6.2 Sol Max");
+  for (const [kind, variant, level, wrong] of [["solve", "xhigh", "high", "max"], ["judge", "max", "max", "xhigh"]]) {
+    const choice = app.parseChoice("sol:" + variant);
+    assert.deepEqual(choice, { provider: "sol", variant });
+    assert.equal(app.recordedProviderName("sol", variant, status.model), "GPT-6.2 Sol " + (kind === "solve" ? "xHigh" : "Max"));
+    assert.equal(app.effortBand(app.modelStatus(status, variant)).clamp("none"), level);
+    assert.equal(app.effortBand(app.modelStatus(status, variant)).clamp("max"), level);
+    for (const payload of [body, { ...body, variant }]) {
+      const { params } = app.buildTask(kind, "sol", payload, config);
+      const route = app.resolveRoute("sol", config, params.routeOverride);
+      assert.equal(route.forceEffort, level);
+      assert.equal(route.effort.values[level], variant);
+      assert.equal(route.model, "gpt-6.2-sol");
+      assert.equal(route.channel, "openai");
+      assert.equal(route.startInAlarm, true);
+    }
+    assert.equal(app.buildTask(kind, "sol", { ...body, variant: wrong }, config).status, 400);
+  }
+  assert.equal(app.buildTask("judge", "sol", { ...body, independent: true }, config).status, 400);
+  assert.equal(app.buildTask("judge", "sol", { ...body, solutions: ["A"] }, config).status, 400);
   assert.equal(app.routeStatus("sol", env).configured, false);
   assert.equal(app.resolveRoute("sol", config).startInAlarm, true);
   assert.deepEqual(app.resolveRoute("sol", config).fallbackModels, []);
   assert.ok(!app.SOLVER_KEYS.includes("sol"));
   for (const kind of app.TASK_KINDS) {
-    assert.equal(app.servesPurpose("sol", kind), kind === "solve");
-    if (kind !== "solve") {
+    const allowed = kind === "solve" || kind === "judge";
+    assert.equal(app.servesPurpose("sol", kind), allowed);
+    if (!allowed) {
       const result = app.buildTask(kind, "sol", body, config);
       assert.equal(result.status, 400);
-      assert.match(result.error, /only as a solver/);
+      assert.match(result.error, /only for solving and cross-checking/);
       assert.ok(!app.choicesWith({provider:"sol"}, () => true, kind).some(choice => choice.provider === "sol"));
     }
   }
@@ -560,7 +585,7 @@ test("runner sends images to Astra and Sol with their distinct OpenAI effort set
   const config = { ...env, OPENAI_API_KEY: "fake-openai-key", ANTHROPIC_API_KEY: "fake-anthropic-key" };
   const originalFetch = globalThis.fetch;
   try {
-    for (const [provider, effort, sentEffort] of [["astra", "high", "high"], ["astra", "max", "xhigh"], ["sol", "high", "max"], ["sol", "none", "max"]]) {
+    for (const [provider, effort, sentEffort] of [["astra", "high", "high"], ["astra", "max", "xhigh"], ["sol", "high", "xhigh"], ["sol", "none", "xhigh"], ["sol", "max", "xhigh"]]) {
       let calls = 0;
       globalThis.fetch = async (url, init) => {
         calls++;
@@ -582,6 +607,32 @@ test("runner sends images to Astra and Sol with their distinct OpenAI effort set
       assert.equal(calls, 1);
     }
   } finally { globalThis.fetch = originalFetch; }
+});
+
+test("Smart sends the image and four anonymous solutions to Sol Max in one judgement", async t => {
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    requests.push({ url, ...JSON.parse(init.body) });
+    return Response.json({ output_text: JSON.stringify({
+      correct_solutions: ["D"], final_answer: "50 kN", comparison: "D balances the load.",
+      verified_solution: "Check equilibrium.", assessments: ["A", "B", "C", "D"],
+      assessments_chinese: ["甲", "乙", "丙", "丁"], traditional_chinese: "平衡", confidence: "high",
+    }) });
+  });
+  const solutions = ["first candidate", "second candidate", "third candidate", "fourth candidate"];
+  const { params } = app.buildTask("judge", "sol", { ...body, solutions, effort: "low" }, { OPENAI_API_KEY: "fake" });
+  const events = [];
+  const outcome = await app.runTask({ event: async e => events.push(e), heartbeat() {}, close: async () => {} }, params);
+  assert.equal(outcome.modelCalls, 1);
+  assert.equal(requests.length, 1);
+  const [request] = requests;
+  assert.equal(request.url, "https://api.openai.com/v1/responses");
+  assert.equal(request.model, "gpt-6.2-sol");
+  assert.equal(request.reasoning.effort, "max");
+  assert.ok(JSON.stringify(request.input).includes(image));
+  for (const solution of solutions) assert.ok(JSON.stringify(request.input).includes(solution));
+  assert.doesNotMatch(JSON.stringify(request.input), /GPT-6.2 Sol|Muse Ember|Claude Haiku|Gemini 4 Hydrogen/);
+  assert.deepEqual(events.at(-1).judgement.correct, [3]);
 });
 
 test("the official APIs are called exactly as OpenCode Go is: same body, same headers but the gateway's session", () => {
@@ -682,7 +733,7 @@ test("Astra audit requires both full calculations, evidence and explicit per-par
   }
 });
 
-for (const provider of ["astra", "sol"]) test(provider + " never spends an automatic retry on a failed call or lost job", async (t) => {
+for (const [provider, kind] of [["astra", "solve"], ["sol", "solve"], ["sol", "judge"]]) test(provider + " " + kind + " never spends an automatic retry on a failed call or lost job", async (t) => {
   const calls = [];
   t.mock.method(globalThis, "fetch", async (url, init) => {
     calls.push(init.method ?? "GET");
@@ -690,12 +741,12 @@ for (const provider of ["astra", "sol"]) test(provider + " never spends an autom
     if (url.startsWith("/api/")) return new Response("", { headers: { "Content-Type": "text/event-stream" } });
     return new Response("Unavailable", { status: 503 });
   });
-  const { params } = app.buildTask("solve", provider, body, { OPENAI_API_KEY: "fake-key" });
+  const { params } = app.buildTask(kind, provider, body, { OPENAI_API_KEY: "fake-key" });
   const result = await app.runTask({ event: async () => {}, heartbeat() {}, close: async () => {} }, params);
   assert.equal(result.outcome, "error");
   assert.equal(result.modelCalls, 1);
   const handle = app.jobHandle();
-  const request = () => app.openTaskStream(handle, "/api/solve/" + provider, body, new AbortController().signal);
+  const request = () => app.openTaskStream(handle, `/api/${kind}/${provider}`, body, new AbortController().signal);
   await request();
   handle.id = "lost";
   await assert.rejects(request);
@@ -782,7 +833,10 @@ test("Custom never starts with a Flagship model: leaving Flagship for Custom put
   for (const tier of ["smart", "expert", "china"]) {
     const preset = app.PRESETS.careful[tier];
     const before = { providers: preset.providers, readers: preset.readers ?? app.DEFAULT_INTERPRETERS, reconciler: preset.reconciler ?? app.DEFAULT_VERIFIER, judge: preset.judge ?? app.DEFAULT_JUDGE };
-    assert.deepEqual(app.customPicks(before), { ...before, providers: before.providers.filter(p => p !== "sol") }, tier);
+    assert.deepEqual(app.customPicks(before), {
+      ...before, providers: before.providers.filter(p => p !== "sol"),
+      judge: tier === "smart" ? app.DEFAULT_JUDGE : before.judge,
+    }, tier);
   }
   // A Flagship model mixed with others: only it goes.
   assert.deepEqual(app.customPicks({ providers: ["muse", "opus"], readers: [{ provider: "chatgpt" }, { provider: "astra" }], reconciler: { provider: "deepseek" }, judge: { provider: "opus" } }), {

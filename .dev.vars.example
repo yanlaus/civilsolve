@@ -46,7 +46,7 @@ GOOGLE_BACKUP_API_KEY=
 # GOOGLE_BASE_URL=https://aiplatform.googleapis.com/v1/projects/<project number>/locations/global/publishers/google
 # GOOGLE_BACKUP_BASE_URL=https://aiplatform.googleapis.com/v1/projects/<backup project number>/locations/global/publishers/google
 
-# GPT-6.2 Sol Max solves in Smart and Expert. GPT-6.3 Astra runs Flagship.
+# Sol xHigh solves in Smart and Expert. Sol Max judges in Smart. Astra runs Flagship.
 # Both use prepaid OpenAI credit. https://platform.openai.com/api-keys
 OPENAI_API_KEY=
 

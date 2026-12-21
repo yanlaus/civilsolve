@@ -304,7 +304,9 @@ export function UploadForm({
   // The cross-check, run by itself once the solutions are in (3 October
   // 2026; until then it was started from the solutions only).
   const [autoCheckEnabled, setAutoCheckEnabled] = useState(() => presetOf(DEFAULT_MODE, DEFAULT_TIER)?.autoCheck ?? false);
-  const [autoJudge, setAutoJudge] = useState<ModelChoice>(DEFAULT_JUDGE);
+  const [judgePick, setAutoJudge] = useState<ModelChoice>(
+    () => presetOf(DEFAULT_MODE, DEFAULT_TIER)?.judge ?? DEFAULT_JUDGE,
+  );
   const [autoJudgeEffortPick, setAutoJudgeEffortPick] = useState<EffortKey>("high");
   const [fileError, setFileError] = useState("");
   const [isDragging, setIsDragging] = useState(false);
@@ -331,6 +333,9 @@ export function UploadForm({
 
   const isAvailable = (provider: ProviderKey, variant = variants[provider]) =>
     providerStatus ? modelStatus(providerStatus[provider], variant)?.configured !== false : true;
+
+  // Without the OpenAI key Smart keeps its original three solvers and judge.
+  const autoJudge = judgePick.provider === "sol" && !isAvailable("sol", judgePick.variant) ? DEFAULT_JUDGE : judgePick;
 
   const noneConfigured = Boolean(
     providerStatus && MODEL_CHOICES.every((choice) => !modelStatus(providerStatus[choice.provider], choice.variant)?.configured),
@@ -1209,7 +1214,8 @@ export function UploadForm({
         ) : null}
         {solPreset && !isAvailable("sol") ? (
           <p className="mt-2 text-xs text-cs-ink-2">
-            GPT-6.2 Sol Max is unavailable. The remaining solvers will run. · 其餘模型會照常解題。
+            GPT-6.2 Sol is unavailable. The remaining solvers will run. · 其餘模型會照常解題。
+            {tier === "smart" && " ChatGPT will handle the cross-check. · 由 ChatGPT 核對答案。"}
           </p>
         ) : null}
         {mode !== "custom" ? (

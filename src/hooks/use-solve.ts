@@ -47,6 +47,7 @@ import {
   PROVIDER_LABELS,
   providerDisplayName,
   recordedProviderName,
+  SOL_VARIANTS,
   type ModelChoice,
   type ModelVariant,
   type ProviderKey,
@@ -613,6 +614,13 @@ export function useSolve() {
           return;
         }
         if (next.status === "done") {
+          // A successful retry of a pre-variant Sol answer now uses xHigh.
+          // Reattaching to its existing job must keep the historical Max label.
+          if (provider === "sol" && !known && !run.variants?.sol) {
+            run.variants = { ...run.variants, sol: SOL_VARIANTS.solve };
+            setVariants(variantsOf(run));
+            persist();
+          }
           if (handle.id) doneJobsRef.current.set(provider, handle.id);
           solutions.set(provider, next.solution);
           versionsRef.current = {

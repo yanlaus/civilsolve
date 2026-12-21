@@ -14,6 +14,7 @@
 // Best effort throughout: a log write that fails is reported to the Worker's
 // logs and never fails, delays or changes a task.
 
+import { SOL_VARIANTS } from "../shared/providers";
 import type { WorkerEnv } from "./channels";
 import type { TaskOutcome } from "./run";
 
@@ -119,7 +120,7 @@ export async function describeRequest(
     detail,
     revision: Boolean(body?.revision),
     provider,
-    variant: text(body?.variant),
+    variant: provider === "sol" && (kind === "solve" || kind === "judge") ? SOL_VARIANTS[kind] : text(body?.variant),
     effort: text(body?.effort),
     question: await questionFingerprint(images),
     pages: body ? images.length : null,

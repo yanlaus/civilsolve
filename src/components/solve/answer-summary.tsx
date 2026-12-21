@@ -136,8 +136,8 @@ export function AnswerSummary({
             ? "The answers partly agree · 答案部分一致"
             : "The answers differ · 答案各有不同";
 
-  // The one-tap cross-check: the run's judge (ChatGPT by default, Claude Opus
-  // in Expert), at high (or the nearest level its route offers), over the
+  // The one-tap cross-check uses the preset's judge (Sol Max in Smart,
+  // Claude Opus in Expert) at high or the nearest level it offers, over the
   // first finished solutions in picker order - the same as the cross-check
   // section's defaults.
   const hasVerdict = judgeRun.status === "done";

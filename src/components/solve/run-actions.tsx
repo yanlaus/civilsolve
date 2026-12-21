@@ -198,7 +198,8 @@ export function CrossCheckControls({
     canonicalChoice(judgePick ??
     (judgeRun.status !== "idle" ? { provider: judgeRun.judge, variant: variants.judge } : defaultJudge));
   // Flagship uses its own independent check instead of this picker.
-  const judges = choicesWith(judge, configured, "judge");
+  // Keep Smart's tier-only judge selectable after switching to another judge.
+  const judges = choicesWith(defaultJudge.provider === "sol" ? defaultJudge : judge, configured, "judge");
 
   // How hard the judge thinks: high by default, the most reliable level
   // measured for grading. A judge's route may not offer every level (ChatGPT
@@ -284,14 +285,14 @@ export function CrossCheckControls({
           Judge&apos;s thinking
           <select
             value={judgeEffort}
-            disabled={locked || judging}
+            disabled={locked || judging || judge.provider === "sol"}
             onChange={(event) => setEffortPick(event.target.value as EffortKey)}
             className={SELECT_CLASS}
           >
             {EFFORT_KEYS.map((key) => (
               <option key={key} value={key} disabled={!inBand(key)}>
                 {key.charAt(0).toUpperCase() + key.slice(1)}
-                {key === "high" ? " (default)" : ""}
+                {key === (judge.provider === "sol" ? "max" : "high") ? " (default)" : ""}
                 {inBand(key) ? "" : " - not offered by this judge"}
               </option>
             ))}

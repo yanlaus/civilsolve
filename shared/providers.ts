@@ -59,7 +59,7 @@ export const PROVIDER_KEYS: ProviderKey[] = [
   // reader and judge lists (TIER_ONLY_PROVIDERS).
   "qwen",
   "glm",
-  // Sol solves only in Smart and Expert. Astra is reserved for Flagship.
+  // Sol solves in Smart and Expert and judges in Smart. Astra is reserved for Flagship.
   "sol",
   "astra",
   "opus",
@@ -116,7 +116,7 @@ const FLAGSHIP_PURPOSES: ReadonlySet<ModelPurpose> = new Set<ModelPurpose>(["int
 
 /** Whether a provider may be asked for this purpose. */
 export function servesPurpose(provider: ProviderKey, purpose: ModelPurpose) {
-  if (provider === "sol") return purpose === "solve";
+  if (provider === "sol") return purpose === "solve" || purpose === "judge";
   return provider !== "opus" && (!FLAGSHIP_PROVIDERS.has(provider) || FLAGSHIP_PURPOSES.has(purpose));
 }
 
@@ -142,7 +142,7 @@ export const PROVIDER_LABELS: Record<ProviderKey, string> = {
   haiku: "Claude Haiku",
   qwen: "Qwen",
   glm: "GLM",
-  sol: "GPT-6.2 Sol Max",
+  sol: "GPT-6.2 Sol",
   astra: "GPT-6.3 Astra",
   opus: "Claude Opus 5.5",
 };
@@ -154,11 +154,19 @@ export const PROVIDER_LABELS: Record<ProviderKey, string> = {
  * Kimi's retired "k2.7" is only accepted from earlier clients and history.
  * The worker maps a variant onto a model in variantOverride (worker/channels.ts).
  */
-export type ModelVariant = "flash" | "pro" | "argon" | "haiku" | "opus" | "k2.7" | "k3.1-pro" | "k3";
+export type ModelVariant = "flash" | "pro" | "argon" | "haiku" | "opus" | "k2.7" | "k3.1-pro" | "k3" | "xhigh" | "max";
+
+// One Sol model, fixed by role. Save the variant with each result so earlier
+// Max solutions remain distinguishable from new xHigh solutions.
+export const SOL_VARIANTS = { solve: "xhigh", judge: "max" } as const;
 
 export const PROVIDER_VARIANTS: Partial<
   Record<ProviderKey, ReadonlyArray<{ key: ModelVariant; label: string; shortLabel: string }>>
 > = {
+  sol: [
+    { key: SOL_VARIANTS.solve, label: "xHigh", shortLabel: "xHigh" },
+    { key: SOL_VARIANTS.judge, label: "Max", shortLabel: "Max" },
+  ],
   gemini: [
     { key: "flash", label: "4 Hydrogen", shortLabel: "4 Hydrogen" },
     { key: "pro", label: "4 Neon", shortLabel: "4 Neon" },
@@ -191,6 +199,7 @@ export function isVariantOf(provider: ProviderKey, value: unknown): value is Mod
 
 /** "Gemini (4 Neon)" - a provider's name with the model picked, when it offers several. */
 export function providerDisplayName(provider: ProviderKey, variant?: ModelVariant) {
+  if (provider === "sol") return variant === SOL_VARIANTS.judge ? "GPT-6.2 Sol Max" : "GPT-6.2 Sol xHigh";
   // Before variants existed, "claude" always meant Opus. Preserve old records.
   if (provider === "claude") return variant === "haiku" ? "Claude Haiku" : "Claude Opus";
   const label = PROVIDER_VARIANTS[provider]?.find((entry) => entry.key === currentVariant(provider, variant))?.label;
@@ -199,6 +208,7 @@ export function providerDisplayName(provider: ProviderKey, variant?: ModelVarian
 
 /** Render saved answers using the model that answered, including legacy ids and fallbacks. */
 export function recordedProviderName(provider: ProviderKey, variant?: ModelVariant, model?: string | null) {
+  if (provider === "sol" && !variant) return providerDisplayName(provider, SOL_VARIANTS.judge);
   if (provider === "gemini") {
     if (model?.startsWith("gemini-4-carbon")) return "Gemini (4 Carbon)";
     if (model?.startsWith("gemini-3.1-pro")) return "Gemini (3.1 Pro)";
@@ -352,10 +362,8 @@ export const DEFAULT_INTERPRETERS: [ModelChoice, ModelChoice] = [
 export const DEFAULT_VERIFIER: ModelChoice = { provider: "chatgpt" };
 
 /**
- * Default judge for the optional answer cross-check: the selected solvers
- * solve, ChatGPT grades every solution against the images. The judge should
- * be the strongest model at hand rather than one of the solvers, and Luna at
- * "high" was the most reliable cell in the B.8 matrix.
+ * Fallback for Custom, old runs and Smart without an OpenAI key.
+ * Each tier otherwise supplies its own judge in src/lib/presets.ts.
  */
 export const DEFAULT_JUDGE: ModelChoice = { provider: "chatgpt" };
 

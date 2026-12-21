@@ -16,6 +16,7 @@ import {
   DEFAULT_SOLVERS,
   DEFAULT_VERIFIER,
   FLAGSHIP_PROVIDERS,
+  SOL_VARIANTS,
   type ModelChoice,
   type ModelVariant,
   type ProviderKey,
@@ -56,11 +57,16 @@ export type Preset = {
 /** Expert's judge (the owner's pick): it grades the answers, it does not write one. */
 export const EXPERT_JUDGE: ModelChoice = { provider: "claude", variant: "opus" };
 
-/** Only the two multi-model presets include Sol. Its own route forces Max. */
-const SMART_SOLVERS: ProviderKey[] = [...DEFAULT_SOLVERS, "sol"];
+/** Sol is a fourth solver in both presets. Only Smart also uses it to judge. */
+const SMART_SOLVERS: Pick<Preset, "providers" | "variants" | "effort" | "judge"> = {
+  providers: [...DEFAULT_SOLVERS, "sol"],
+  variants: { sol: SOL_VARIANTS.solve },
+  effort: "high",
+  judge: { provider: "sol", variant: SOL_VARIANTS.judge },
+};
 const EXPERT_SOLVERS: Pick<Preset, "providers" | "variants" | "effort" | "judge"> = {
   providers: ["kimi", "gemini", "grok", "sol"],
-  variants: { kimi: "k3", gemini: "argon" },
+  variants: { kimi: "k3", gemini: "argon", sol: SOL_VARIANTS.solve },
   effort: "high",
   judge: EXPERT_JUDGE,
 };
@@ -93,10 +99,7 @@ const FLAGSHIP_SOLVERS: Pick<Preset, "providers" | "effort" | "judge"> = {
 
 export const PRESETS: Record<Exclude<SolveMode, "custom">, Record<Tier, Preset>> = {
   careful: {
-    // The owner's default solvers, the reading checked by the default readers
-    // and reconciler first, and the cross-check (ChatGPT at high, the most
-    // reliable judge measured - AGENTS.md) once the answers are in.
-    smart: { providers: SMART_SOLVERS, effort: "high", verify: true, autoCheck: true },
+    smart: { ...SMART_SOLVERS, verify: true, autoCheck: true },
     // Grok 4.7 and Gemini 4 Argon read, Kimi K3 reconciles, Claude Opus
     // cross-checks once the answers are in.
     expert: {
@@ -124,7 +127,7 @@ export const PRESETS: Record<Exclude<SolveMode, "custom">, Record<Tier, Preset>>
     },
   },
   quick: {
-    smart: { providers: SMART_SOLVERS, effort: "high", verify: false, autoCheck: false },
+    smart: { ...SMART_SOLVERS, verify: false, autoCheck: false },
     expert: { ...EXPERT_SOLVERS, verify: false, autoCheck: false },
     china: { ...CHINA_SOLVERS, verify: false, autoCheck: false },
     flagship: { ...FLAGSHIP_SOLVERS, verify: false, autoCheck: false },
@@ -136,13 +139,13 @@ export const TIERS: Array<{ key: Tier; title: string; chinese: string; blurb: st
     key: "smart",
     title: "Smart",
     chinese: "精明",
-    blurb: "Muse Ember, Gemini 4 Hydrogen, Claude Haiku and GPT-6.2 Sol Max solve together.",
+    blurb: "Muse Ember, Gemini 4 Hydrogen, Claude Haiku and GPT-6.2 Sol xHigh solve together.",
   },
   {
     key: "expert",
     title: "Expert",
     chinese: "專家",
-    blurb: "Kimi K3 (Max), Gemini 4 Argon, Grok 4.7 and GPT-6.2 Sol Max solve. Claude Opus handles the cross-check.",
+    blurb: "Kimi K3 (Max), Gemini 4 Argon, Grok 4.7 and GPT-6.2 Sol xHigh solve. Claude Opus handles the cross-check.",
   },
   {
     key: "china",

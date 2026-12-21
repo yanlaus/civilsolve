@@ -20,6 +20,7 @@ import {
   isChannelKey,
   PROVIDER_LABELS,
   PROVIDER_VARIANTS,
+  SOL_VARIANTS,
   type ModelVariant,
   type ChannelKey,
   type ProviderKey,
@@ -172,7 +173,7 @@ const OPENAI_EFFORT: EffortSpec = {
 };
 
 // No "none": these families disable thinking by omitting the parameter.
-// No "xhigh": it is unknown outside the GPT-5.x enum, so "max" clamps to "high".
+// These routes cap "max" at "high". Other models have their own mappings.
 const CLAMPED_EFFORT: EffortSpec = {
   kind: "enum",
   values: { low: "low", medium: "medium", high: "high", max: "high" },
@@ -617,13 +618,14 @@ const ROUTES: Record<ProviderKey, Partial<Record<ChannelKey, RouteSpec>>> = {
       timeoutMs: LONG_THINKING_TIMEOUT_MS,
     },
   },
-  // Sol supports a literal "max" on Responses. Only its solve uses that effort.
+  // Sol uses the preset's High level for solves (xhigh on Responses).
+  // Its judge variant forces literal max on the same account and model.
   sol: {
     openai: {
       ...OPENAI_SPEC,
       defaultModel: "gpt-6.2-sol",
-      effort: { kind: "enum", values: { max: "max" } },
-      forceEffort: "max",
+      effort: { kind: "enum", values: { high: "xhigh", max: "max" } },
+      forceEffort: "high",
     },
   },
   // Flagship stays pinned to a single model and account, including its blind exam.
@@ -775,10 +777,10 @@ function channelUsable(provider: ProviderKey, channel: ChannelKey, env: WorkerEn
 }
 
 /**
- * Optional per-request route override. The interpretation pass uses it to pin
- * its providers to Poe top-tier models regardless of the solve-time channel.
+ * Internal route overrides for a task or variant, including fixed effort.
+ * These values come from the routing table and never from the request body.
  */
-export type RouteOverride = { channel?: ChannelKey; model?: string };
+export type RouteOverride = { channel?: ChannelKey; model?: string; forceEffort?: EffortKey };
 
 export function resolveRoute(
   provider: ProviderKey,
@@ -842,7 +844,7 @@ export function resolveRoute(
     endpoint: endpoint + (spec.pathSuffix || ""),
     apiKey,
     effort: k3Only ? { kind: "enum", values: { max: "max" } } : spec.effort,
-    forceEffort: k3Only ? "max" : spec.forceEffort,
+    forceEffort: k3Only ? "max" : override?.forceEffort ?? spec.forceEffort,
     minEffort: k3Only ? undefined : spec.minEffort,
     maxEffort: spec.maxEffort,
     timeoutMs: spec.timeoutMs,
@@ -977,6 +979,7 @@ export function variantOverride(
   variant: ModelVariant | undefined,
   env: WorkerEnv,
 ): RouteOverride | undefined {
+  if (provider === "sol" && variant === SOL_VARIANTS.judge) return { forceEffort: "max" };
   const spec = variant ? VARIANT_ROUTES[provider]?.[variant] : undefined;
   if (!spec) return undefined;
   return { channel: spec.channel, ...(spec.modelVar ? { model: readVar(env, spec.modelVar) || spec.defaultModel } : {}) };

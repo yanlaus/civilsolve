@@ -92,10 +92,12 @@ export function PresetFlow({
   /** Who a tapped cross-check goes to, shown when there is no judge set (Expert: Claude Opus). */
   tapJudge?: ModelChoice;
 }) {
-  const fixed = solvers.filter(({ provider, variant }) => provider === "sol" || (provider === "kimi" && variant === "k3"));
-  const levels = fixed.length && solvers.some(({ provider }) => provider === "sol")
-    ? [fixed.length < solvers.length ? effortLabel : "", `${fixed.map(({ provider }) => provider === "sol" ? "Sol" : "K3").join(" & ")} Max`].filter(Boolean).join(" · ")
-    : effortLabel;
+  const fixed = solvers.flatMap(({ provider, variant }) => {
+    if (provider === "sol") return ["Sol xHigh"];
+    if (provider === "kimi" && variant === "k3") return ["K3 Max"];
+    return [];
+  });
+  const levels = [fixed.length < solvers.length ? effortLabel : "", ...fixed].filter(Boolean).join(" · ") || effortLabel;
   return (
     <ol className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:gap-x-3" aria-label="What this run does">
       <Stage icon={BookOpen} label="Read" chinese="讀題" off={!readers}>
@@ -132,6 +134,11 @@ export function PresetFlow({
       <Stage icon={Scale} label="Check" chinese="核對" off={!judge && !tapJudge} offLabel="When you tap it · 撳先做">
         {tapJudge?.provider === "astra" ? (
           <span className="text-xs text-cs-ink-2">Blind exam → verdict · {judge ? "2" : "optional +2"}</span>
+        ) : tapJudge?.provider === "sol" ? (
+          <>
+            <Model choice={tapJudge} />
+            <span className="text-xs text-cs-ink-2">Sol Max{judge ? "" : " · When you tap it · 撳先做"}</span>
+          </>
         ) : judge ? (
           <Model choice={judge} />
         ) : tapJudge ? (

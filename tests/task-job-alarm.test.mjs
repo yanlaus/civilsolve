@@ -294,7 +294,7 @@ test("Sol and Astra start only in the alarm, under its wall limit, and keep the 
       assert.equal(sentTo, "https://api.openai.com/v1/responses");
       const request = JSON.parse(init.body);
       assert.equal(request.model, provider === "sol" ? "gpt-6.2-sol" : "gpt-6.3-astra");
-      if (provider === "sol") assert.equal(request.reasoning.effort, "max");
+      if (provider === "sol") assert.equal(request.reasoning.effort, "xhigh");
       return Response.json(answer);
     };
     assert.equal(taskTimeoutFor(params(provider, "solve")), ALARM_TASK_TIMEOUT_MS);

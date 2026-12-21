@@ -133,6 +133,8 @@ test("each request is described by its part, never its content", async () => {
   assert.deepEqual([notes.detail, notes.solutions, notes.revision], ["approach", 2, true]);
   assert.equal((await describeRequest("judge", "mimo", { images: pages, solutions: ["A", "B", "C"], variant: "pro" })).solutions, 3);
   assert.equal((await describeRequest("align", "deepseek", { answers: ["1", "2"] })).solutions, 2);
+  assert.equal((await describeRequest("solve", "sol", { images: pages })).variant, "xhigh");
+  assert.equal((await describeRequest("judge", "sol", { images: pages, solutions: ["A", "B"] })).variant, "max");
   assert.equal((await describeRequest("interpret", "astra", { role: "literal" })).detail, "literal");
   assert.equal((await describeRequest("interpret", "astra", { role: "engineering" })).detail, "engineering");
   assert.equal((await describeRequest("solve", "astra", { role: "examiner", subject: "other" })).detail, "examiner · other");

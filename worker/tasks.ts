@@ -45,6 +45,7 @@ import {
   isVariantOf,
   PROVIDER_LABELS,
   PROVIDER_VARIANTS,
+  SOL_VARIANTS,
   servesPurpose,
   type ModelPurpose,
   type ModelVariant,
@@ -177,14 +178,19 @@ export function buildTask(
   if (!servesPurpose(providerName, kind)) {
     return {
       error: providerName === "sol"
-        ? "GPT-6.2 Sol Max is available only as a solver."
+        ? "GPT-6.2 Sol is available only for solving and cross-checking."
         : `${PROVIDER_LABELS[providerName]} only reads questions, solves them and judges the answers. Pick another model for this.`,
       status: 400,
     };
   }
   // Which of the provider's models to run, when it offers several (Gemini:
   // "flash", "pro" or "argon"). Absent means its default.
-  const variant = currentVariant(providerName, body.variant);
+  // Older clients omit the variant. A client cannot swap the two Sol roles.
+  const fixed = providerName === "sol" && (kind === "solve" || kind === "judge") ? SOL_VARIANTS[kind] : undefined;
+  if (fixed && body.variant !== undefined && body.variant !== fixed) {
+    return { error: `GPT-6.2 Sol requires the ${fixed} variant for ${kind}.`, status: 400 };
+  }
+  const variant = fixed ?? currentVariant(providerName, body.variant);
   if (variant !== undefined && !isVariantOf(providerName, variant)) {
     const offered = PROVIDER_VARIANTS[providerName]?.map((entry) => entry.key).join(", ");
     return {
@@ -353,10 +359,7 @@ function buildInterpret(
   };
 }
 
-// The answer cross-check: grades the selected solvers' solutions against the
-// images. Runs on the provider's normal solve route - no override - so the
-// judge is whatever the user picked, at the effort the most reliable solves
-// used.
+// Grade the selected solutions against the images on the judge's own route.
 function buildJudge(
   provider: ProviderKey,
   body: Record<string, unknown>,
